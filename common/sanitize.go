@@ -1,4 +1,4 @@
-package main
+package common
 
 //goland:noinspection GoUnsortedImport
 import (
@@ -58,7 +58,7 @@ func getSecretReplacement(secret string, sanitizedValuePatterns []*regexp.Regexp
 }
 
 // Finds the values matched by a rule and returns a map of their JSON paths to their replacement values.
-func runRuleDetectionTask(ruleDetectionTaskInput RuleDetectionTaskInput, channel *chan map[string]string, waitGroup *sync.WaitGroup) {
+func runRuleDetectionTask(ruleDetectionTaskInput ruleDetectionTaskInput, channel *chan map[string]string, waitGroup *sync.WaitGroup) {
 	replacementMap := map[string]string{}
 	defer func() {
 		*channel <- replacementMap
@@ -68,15 +68,15 @@ func runRuleDetectionTask(ruleDetectionTaskInput RuleDetectionTaskInput, channel
 	ruleJsonPath := ruleDetectionTaskInput.RuleJsonPath
 	ruleInfo := ruleDetectionTaskInput.RuleInfo
 	config := ruleDetectionTaskInput.Config
-	logDebug("ruleJsonPath = ", ruleJsonPath, ", Description = ", ruleInfo.Description, ", Action = ", ruleInfo.Action)
+	LogDebug("ruleJsonPath = ", ruleJsonPath, ", Description = ", ruleInfo.Description, ", Action = ", ruleInfo.Action)
 
 	if !slices.Contains(config.SupportedActions, ruleInfo.Action) {
-		logError(fmt.Errorf("unsupported action (%s) in rule %s", ruleInfo.Action, ruleJsonPath))
+		LogError(fmt.Errorf("unsupported action (%s) in rule %s", ruleInfo.Action, ruleJsonPath))
 		return
 	}
 	values, err := jsonpath.GetWithPaths(ruleJsonPath, ruleDetectionTaskInput.Content)
 	if err != nil {
-		logError(fmt.Errorf("error running rule %s: %w", ruleJsonPath, err))
+		LogError(fmt.Errorf("error running rule %s: %w", ruleJsonPath, err))
 		return
 	}
 
@@ -85,7 +85,7 @@ func runRuleDetectionTask(ruleDetectionTaskInput RuleDetectionTaskInput, channel
 	for jsonPath, value := range values.(map[string]interface{}) {
 		valueStr, isString := value.(string)
 		if !isString {
-			logError(fmt.Errorf("rule %s matched a non string value at %s, skipping it", ruleJsonPath, jsonPath))
+			LogError(fmt.Errorf("rule %s matched a non string value at %s, skipping it", ruleJsonPath, jsonPath))
 			continue
 		}
 		var replacementValue string
@@ -95,11 +95,11 @@ func runRuleDetectionTask(ruleDetectionTaskInput RuleDetectionTaskInput, channel
 		case "remove":
 			replacementValue = config.RemovedSecretReplacement
 		default:
-			logError(fmt.Errorf("action (%s) in rule %s isn't implemented", ruleInfo.Action, ruleJsonPath))
+			LogError(fmt.Errorf("action (%s) in rule %s isn't implemented", ruleInfo.Action, ruleJsonPath))
 			return
 		}
 		if replacementValue == valueStr {
-			logDebug("\tSkipping as it has already been sanitized. jsonPath=", jsonPath)
+			LogDebug("\tSkipping as it has already been sanitized. jsonPath=", jsonPath)
 			continue
 		}
 		replacementMap[jsonPath] = replacementValue
@@ -116,19 +116,19 @@ func Sanitize(content string, fileExtension string, inputFileName string, output
 	if !isPresent {
 		return "", "", true, fmt.Errorf("rule set not found for file extension: %s", fileExtension)
 	}
-	prettyContent, err := toPrettyJson([]byte(content))
+	prettyContent, err := ToPrettyJson([]byte(content))
 	if err != nil {
 		return "", "", true, fmt.Errorf("error parsing %s: %w", inputFileName, err)
 	}
 	content = string(prettyContent)
 	var parsedContent interface{}
-	// Can't fail, as the content was just validated by toPrettyJson.
+	// Can't fail, as the content was just validated by ToPrettyJson.
 	_ = json.Unmarshal(prettyContent, &parsedContent)
 
-	logDebug("Format = ", ruleSet.Format, ", Description = ", ruleSet.Description, ", RulesCount = ", len(ruleSet.Rules))
-	ruleDetectionTaskInputs := make([]RuleDetectionTaskInput, 0, len(ruleSet.Rules))
+	LogDebug("Format = ", ruleSet.Format, ", Description = ", ruleSet.Description, ", RulesCount = ", len(ruleSet.Rules))
+	ruleDetectionTaskInputs := make([]ruleDetectionTaskInput, 0, len(ruleSet.Rules))
 	for ruleJsonPath, ruleInfo := range ruleSet.Rules {
-		ruleDetectionTaskInputs = append(ruleDetectionTaskInputs, RuleDetectionTaskInput{
+		ruleDetectionTaskInputs = append(ruleDetectionTaskInputs, ruleDetectionTaskInput{
 			Content:      parsedContent,
 			RuleJsonPath: ruleJsonPath,
 			RuleInfo:     ruleInfo,

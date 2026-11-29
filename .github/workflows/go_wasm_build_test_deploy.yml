@@ -64,10 +64,6 @@ jobs:
       fail-fast: false # https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions#jobsjob_idstrategyfail-fast
       matrix:
         os: [ ubuntu-latest, macos-latest, windows-latest ]
-    permissions:
-      # Give the default GITHUB_TOKEN write permission to commit and push the
-      # added or changed files to the repository.
-      contents: write
     steps:
     - uses: actions/checkout@v4
 
@@ -78,7 +74,7 @@ jobs:
 
     - name: Build
       shell: bash
-      run: make build-wasm
+      run: make website
 
     - name: Get WebDrivers
       uses: actions/checkout@v4
@@ -116,19 +112,7 @@ jobs:
       shell: bash
       run: make test-e2e
 
-    - name: Commit and push WASM static pages
-      if: github.event_name == 'push' && matrix.os == 'ubuntu-latest'
-      env:
-        CI_COMMIT_MESSAGE: Add WASM static pages - $(date +'%Y-%m-%dT%H:%M:%S')
-        CI_COMMIT_AUTHOR: padaiyal
-      run: |
-        git config --global user.name "${{ env.CI_COMMIT_AUTHOR }}"
-        git config --global user.email "${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com"
-        git add --force website/script/*.wasm
-        git commit -a -m "${{ env.CI_COMMIT_MESSAGE }}"
-        git push
-
-  # Deploys the website directory to GitHub Pages.
+  # Builds the website (bin/website) and deploys it to GitHub Pages.
   # Requires the repository's Settings > Pages > Source to be set to "GitHub Actions".
   deploy-website:
     needs: [ lint, unit-tests, build ]
@@ -152,13 +136,13 @@ jobs:
         go-version: ${{ env.GO_VERSION }}
 
     - name: Build
-      run: make build-wasm
+      run: make website
 
     - uses: actions/configure-pages@v5
 
     - uses: actions/upload-pages-artifact@v3
       with:
-        path: website
+        path: bin/website
 
     - name: Deploy to GitHub Pages
       id: deployment

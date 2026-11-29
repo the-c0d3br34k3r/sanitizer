@@ -114,11 +114,11 @@ func GetDriver(driverType string) (*selenium.Service, selenium.WebDriver, error)
 	return service, driver, nil
 }
 
-// Starts serving the website. It returns once the server is listening, so the browser can't load the page before
+// Starts serving the website built by `make website`. It returns once the server is listening, so the browser can't load the page before
 // the server is ready.
 func RunHtmlServer() {
 	mux := http.NewServeMux()
-	mux.Handle("/", http.FileServer(http.Dir("../../website")))
+	mux.Handle("/", http.FileServer(http.Dir("../../bin/website")))
 	mime.AddExtensionType(".yaml", "text/yaml")
 	server = &http.Server{Handler: mux}
 

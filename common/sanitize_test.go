@@ -1,6 +1,4 @@
-//go:build !js
-
-package main
+package common
 
 import (
 	"encoding/json"
@@ -10,23 +8,30 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
-const hars = "tests/e2e/resources/hars"
+const hars = "../tests/e2e/resources/hars"
 
 func TestMain(m *testing.M) {
 	// The debug logs are noisy and include the sensitive values.
-	verbose = false
+	Verbose = false
 	os.Exit(m.Run())
 }
 
+// Loads the website's config and HAR rules.
 func loadDefaults(t *testing.T) (Config, map[string]RuleSet) {
 	t.Helper()
-	config, ruleSets, err := loadConfigAndRules("", nil, false)
-	if err != nil {
-		t.Fatalf("loading config and rules: %v", err)
+	config := Config{}
+	if err := json.Unmarshal([]byte(readFile(t, "../website/script/config.json")), &config); err != nil {
+		t.Fatalf("parsing config: %v", err)
 	}
-	return config, ruleSets
+	ruleSet := RuleSet{}
+	if err := yaml.Unmarshal([]byte(readFile(t, "../website/"+GetRuleFilePath("har"))), &ruleSet); err != nil {
+		t.Fatalf("parsing rules: %v", err)
+	}
+	return config, map[string]RuleSet{"har": ruleSet}
 }
 
 func readFile(t *testing.T, path string) string {
@@ -62,7 +67,7 @@ func runRule(t *testing.T, content string, ruleJsonPath string, action string, c
 	channel := make(chan map[string]string, 1)
 	waitGroup := sync.WaitGroup{}
 	waitGroup.Add(1)
-	runRuleDetectionTask(RuleDetectionTaskInput{
+	runRuleDetectionTask(ruleDetectionTaskInput{
 		Content:      parsedContent,
 		RuleJsonPath: ruleJsonPath,
 		RuleInfo:     RuleInfo{Action: action},
@@ -74,10 +79,10 @@ func runRule(t *testing.T, content string, ruleJsonPath string, action string, c
 
 func TestLogDebug(t *testing.T) {
 	// Only checks that it doesn't fail, in both modes.
-	logDebug("not printed")
-	verbose = true
-	defer func() { verbose = false }()
-	logDebug("printed")
+	LogDebug("not printed")
+	Verbose = true
+	defer func() { Verbose = false }()
+	LogDebug("printed")
 }
 
 func TestRunTasks(t *testing.T) {
@@ -102,15 +107,15 @@ func TestFileNames(t *testing.T) {
 		"dir.v1/session": {"dir.v1/session_sanitized", ""},
 	}
 	for path, want := range cases {
-		if got := generateSanitizedFileName(path); got != want[0] {
-			t.Errorf("generateSanitizedFileName(%q) = %q, want %q", path, got, want[0])
+		if got := GenerateSanitizedFileName(path); got != want[0] {
+			t.Errorf("GenerateSanitizedFileName(%q) = %q, want %q", path, got, want[0])
 		}
-		if got := getFileExtension(path); got != want[1] {
-			t.Errorf("getFileExtension(%q) = %q, want %q", path, got, want[1])
+		if got := GetFileExtension(path); got != want[1] {
+			t.Errorf("GetFileExtension(%q) = %q, want %q", path, got, want[1])
 		}
 	}
-	if got := getRuleFilePath("har"); got != "rules/har.yaml" {
-		t.Errorf("getRuleFilePath = %q", got)
+	if got := GetRuleFilePath("har"); got != "rules/har.yaml" {
+		t.Errorf("GetRuleFilePath = %q", got)
 	}
 }
 

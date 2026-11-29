@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/padaiyal/sanitizer/common"
 )
 
 const customRules = `description: Custom rules.
@@ -19,6 +21,30 @@ rules:
 `
 
 const customHar = `{"log":{"entries":[{"request":{"headers":[{"name":"X-Custom","value":"hunter2"}]}}]}}`
+
+func TestMain(m *testing.M) {
+	// The debug logs are noisy and include the sensitive values.
+	common.Verbose = false
+	os.Exit(m.Run())
+}
+
+func loadDefaults(t *testing.T) (common.Config, map[string]common.RuleSet) {
+	t.Helper()
+	config, ruleSets, err := loadConfigAndRules("", nil, false)
+	if err != nil {
+		t.Fatalf("loading config and rules: %v", err)
+	}
+	return config, ruleSets
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(content)
+}
 
 func writeFile(t *testing.T, dir string, name string, content string) string {
 	t.Helper()

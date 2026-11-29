@@ -23,8 +23,11 @@ The website's file count and size limits can be changed in [`website/script/conf
 ## Project layout
 | Path | Contents |
 | --- | --- |
-| `website/` | The website: `index.html`, CSS, images, JavaScript, the config (`script/config.json`) and the rules (`rules/`). This directory is what gets hosted. |
-| `*.go` | The sanitizer. It's compiled to WASM for the website (`wasm_main.go`) and to a standalone binary for the command line (`cli_main.go`). |
+| `website/` | The website's source: `index.html`, CSS, images, JavaScript, the config (`script/config.json`) and the rules (`rules/`). `make website` builds the servable website from it. |
+| `common/` | The sanitizer, shared by the website and the command line tool. |
+| `wasm/` | The website's entry point, compiled to WASM (`bin/main.wasm`). |
+| `bin/` | Build outputs (not committed): the command line tool, the WASM, and the servable website in `bin/website`. |
+| `cli/` | The command line tool's entry point, compiled to a standalone binary. |
 | `tests/e2e/` | End-to-end browser tests. |
 | `doc/` | Documentation. |
 
@@ -42,19 +45,20 @@ All build and test actions are run with `make`, both locally and in the [CI work
 
 | Command | Description |
 | --- | --- |
-| `make build-wasm` | Build the website's WASM (`website/script/main.wasm`). |
-| `make serve` | Build the WASM and serve the website at http://localhost:8000. |
+| `make build-wasm` | Build the website's WASM to `bin/main.wasm`. |
+| `make website` | Build the servable website in `bin/website`: a copy of `website/` with the WASM and the matching `wasm_exec.js` added. |
+| `make serve` | Build the website and serve it at http://localhost:8000. |
 | `make build` | Build the command line tool for your platform to `bin/sanitizer`. |
 | `make dist VERSION=<version>` | Build the command line tool for all release platforms to `dist/`, with checksums. |
 | `make test` | Run the unit tests. Fails if the coverage is below 100%. |
 | `make test-race` | Run the unit tests with the race detector (requires cgo). |
-| `make test-e2e` | Build the WASM and run the end-to-end browser tests. See the [prerequisites](#end-to-end-test-prerequisites). |
+| `make test-e2e` | Build the website and run the end-to-end browser tests against it. See the [prerequisites](#end-to-end-test-prerequisites). |
 | `make fmt` | Format the Go code. |
 | `make lint` | Check the formatting, and run `go vet` and [staticcheck](https://staticcheck.dev). |
-| `make all` | Lint, run the unit tests, and build the command line tool and WASM. |
+| `make all` | Lint, run the unit tests, and build the command line tool and the website. |
 | `make clean` | Remove the build outputs. |
 
-Opening `website/index.html` directly from disk (`file://`) won't work, as the WASM fetches the config and rule files over HTTP. Use `make serve` or any other HTTP server.
+Opening `index.html` directly from disk (`file://`) won't work, as the WASM fetches the config and rule files over HTTP. Use `make serve`, or serve `bin/website` with any other HTTP server. `website/` itself can't be served as is, as it doesn't contain the WASM.
 
 *NOTE: The Makefile ignores the untracked `vendor` directory (`GOFLAGS=-mod=mod`), so an out of date `vendor` directory doesn't break the build.*
 
@@ -71,8 +75,7 @@ Refer to the [CI workflow](.github/workflows/go_wasm_build_test_deploy.yml) for 
 On every pull request and push to `main`, the CI workflow lints, runs the unit tests (on Linux, macOS and Windows) and runs the end-to-end tests.
 
 On every merge (push) to `main`, it also:
-- Rebuilds `website/script/main.wasm` and commits it.
-- Deploys the `website` directory to GitHub Pages. This requires the repository's *Settings > Pages > Source* to be set to *GitHub Actions*.
+- Builds the website (`make website`) and deploys `bin/website` to GitHub Pages. This requires the repository's *Settings > Pages > Source* to be set to *GitHub Actions*.
 - Tags the commit with a version and creates a [release](https://github.com/padaiyal/sanitizer/releases) with the command line tool binaries for Linux, macOS and Windows (amd64 and arm64), and their SHA-256 checksums.
 
 #### Versioning
@@ -81,7 +84,7 @@ Versions are formatted as `YYYY.MM.DD.N`, using the UTC date of the merge. `N` s
 The version of a binary is shown by `sanitizer -version`.
 
 ## Usage
-After building the WASM file, you can host the `website` directory as static content on any HTTP server.
+After building the website with `make website`, you can host `bin/website` as static content on any HTTP server.
 
 For running locally, using the command line tool, using custom rules, and embedding the sanitizer in another web app, refer to [doc/USAGE.md](doc/USAGE.md).
 
@@ -133,7 +136,7 @@ Other settings in `website/script/config.json`. They're also built into the comm
 | `Diff2HtmlConfiguration` | Options passed to [diff2html](https://github.com/rtfpessoa/diff2html) for rendering the diff of sanitized files. |
 
 #### Hosting
-You can host the `website` directory on any web server, or use GitHub Pages to host it directly from your fork (see [Continuous integration](#continuous-integration)).
+You can host the website built in `bin/website` on any web server, or use GitHub Pages to host it directly from your fork (see [Continuous integration](#continuous-integration)).
 
 ## Demo
 The tool can be accessed [here](https://padaiyal.github.io/sanitizer/).

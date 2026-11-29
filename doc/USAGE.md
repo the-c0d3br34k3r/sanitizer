@@ -6,9 +6,9 @@ This guide covers running the website locally, using the command line tool, usin
 ```
 make serve
 ```
-This builds the WASM and serves the `website` directory at http://localhost:8000. Open it in a [supported browser](../README.md#support).
+This builds the website in `bin/website` and serves it at http://localhost:8000. Open it in a [supported browser](../README.md#support).
 
-Any other HTTP server works too: run `make build-wasm` and serve the `website` directory. Opening `website/index.html` directly from disk (`file://`) won't work, as the WASM fetches `script/config.json` and the rule files over HTTP.
+Any other HTTP server works too: run `make website` and serve `bin/website`. The `website` directory itself can't be served as is, as it doesn't contain the WASM. Opening `index.html` directly from disk (`file://`) won't work, as the WASM fetches `script/config.json` and the rule files over HTTP.
 
 ## Command line tool
 The `sanitizer` binary sanitizes files without a browser. The default config ([`website/script/config.json`](../website/script/config.json)) and rules ([`website/rules`](../website/rules)) are built into it, so it doesn't need the rest of the project.
@@ -71,10 +71,10 @@ The WASM fetches these paths relative to the page, and parses them based on thei
 - `script/config.json`
 - `rules/<extension>.yaml`, for each extension in `SupportedFileExtensions`
 
-The simplest setup is to serve a copy of the `website` directory (after `make build-wasm`) and replace `index.html` with your page.
+The simplest setup is to serve a copy of `bin/website` (built by `make website`) and replace `index.html` with your page.
 
 ### Loading the WASM
-Include `script/wasm_exec.js` (copied from the Go installation by `make build-wasm`) and load `script/main.wasm`, as done in [`website/index.html`](../website/index.html):
+Include `script/wasm_exec.js` and load `script/main.wasm` (both added to `bin/website/script` by `make website`; `wasm_exec.js` comes from the Go installation and must match the Go version the WASM was built with), as done in [`website/index.html`](../website/index.html):
 ```html
 <script src="script/wasm_exec.js"></script>
 <script>

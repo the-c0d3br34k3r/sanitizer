@@ -1,6 +1,6 @@
-package main
-
-// Types and helpers shared by the WASM (wasm_main.go) and CLI (cli_main.go) entry points.
+// Package common contains the sanitizer, and the types and helpers shared by the WASM (wasm/wasm_main.go) and CLI
+// (cli/cli_main.go) entry points.
+package common
 
 import (
 	"bytes"
@@ -12,14 +12,11 @@ import (
 	"sync"
 )
 
-// Set at build time via -ldflags "-X main.version=<version>".
-var version = "dev"
+// Verbose controls whether LogDebug output is printed. Enabled by default for WASM (browser console),
+// and only with -Verbose for the CLI, as the debug output includes the sensitive values.
+var Verbose = true
 
-// Controls whether logDebug output is printed. Enabled by default for WASM (browser console),
-// and only with -verbose for the CLI, as the debug output includes the sensitive values.
-var verbose = true
-
-type RuleDetectionTaskInput struct {
+type ruleDetectionTaskInput struct {
 	Content      interface{} // Parsed JSON content. It's only read, so it's shared between the tasks.
 	RuleJsonPath string
 	RuleInfo     RuleInfo
@@ -46,8 +43,8 @@ type RuleSet struct {
 	Rules       map[string]RuleInfo `yaml:"rules"`
 }
 
-func logDebug(args ...any) {
-	if verbose {
+func LogDebug(args ...any) {
+	if Verbose {
 		fmt.Fprintln(os.Stderr, args...)
 	}
 }
@@ -77,27 +74,27 @@ func runTasks[I any, O any](task func(I, *chan O, *sync.WaitGroup), taskInputs *
 	return &taskOutputs
 }
 
-func logError(err error) {
+func LogError(err error) {
 	fmt.Fprintln(os.Stderr, "error:", err.Error())
 }
 
-func getRuleFilePath(fileExtension string) string {
+func GetRuleFilePath(fileExtension string) string {
 	return "rules/" + fileExtension + ".yaml"
 }
 
-func toPrettyJson(b []byte) ([]byte, error) {
+func ToPrettyJson(b []byte) ([]byte, error) {
 	var out bytes.Buffer
 	err := json.Indent(&out, b, "", "  ")
 	return out.Bytes(), err
 }
 
 // Returns the path of the sanitized file, Eg: dir/a.har => dir/a_sanitized.har.
-func generateSanitizedFileName(filePath string) string {
+func GenerateSanitizedFileName(filePath string) string {
 	fileExtension := filepath.Ext(filePath)
 	return strings.TrimSuffix(filePath, fileExtension) + "_sanitized" + fileExtension
 }
 
 // Returns the extension of a file without the leading dot, or "" if it has none.
-func getFileExtension(filePath string) string {
+func GetFileExtension(filePath string) string {
 	return strings.TrimPrefix(filepath.Ext(filePath), ".")
 }

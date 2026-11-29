@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/padaiyal/sanitizer/common"
 	"gopkg.in/yaml.v3"
 	"io"
 	"net/http"
@@ -22,19 +23,19 @@ var jsCall = jsGlobal.Call
 
 var document = jsGlobal.Get("document")
 
-var config = Config{}
-var ruleSets = map[string]RuleSet{}
+var config = common.Config{}
+var ruleSets = map[string]common.RuleSet{}
 
 // Shows an error to the user and resets the page.
 func alertError(message string) {
-	logError(errors.New(message))
+	common.LogError(errors.New(message))
 	jsCall("resetPageAfterAlert", message)
 }
 
 // Makes an HTTP GET request to the URL and unmarshals the response body into responseStruct,
 // as JSON or YAML based on the URL's extension.
 func getResponse[T interface{}](url string, responseStruct *T) error {
-	logDebug("url = ", url)
+	common.LogDebug("url = ", url)
 	response, err := http.Get(url)
 	if err != nil {
 		return err
@@ -59,7 +60,7 @@ func getResponse[T interface{}](url string, responseStruct *T) error {
 
 func sanitizeFile(file js.Value) {
 	filePath := file.Get("name").String()
-	fileExtension := getFileExtension(filePath)
+	fileExtension := common.GetFileExtension(filePath)
 	var onLoaded, onError js.Func
 	release := func() {
 		onLoaded.Release()
@@ -71,18 +72,18 @@ func sanitizeFile(file js.Value) {
 		content := make([]byte, data.Get("length").Int())
 		js.CopyBytesToGo(content, data)
 
-		unsanitizedContent, err := toPrettyJson(content)
+		unsanitizedContent, err := common.ToPrettyJson(content)
 		if err != nil {
 			alertError("Error parsing '" + filePath + "' : " + err.Error())
 			return nil
 		}
-		sanitizedFileName := generateSanitizedFileName(filePath)
-		sanitizedContent, diffPatchText, isDiffEmpty, err := Sanitize(string(content), fileExtension, filePath, sanitizedFileName, ruleSets, config)
+		sanitizedFileName := common.GenerateSanitizedFileName(filePath)
+		sanitizedContent, diffPatchText, isDiffEmpty, err := common.Sanitize(string(content), fileExtension, filePath, sanitizedFileName, ruleSets, config)
 		if err != nil {
 			alertError("Error sanitizing '" + filePath + "': " + err.Error())
 			return nil
 		}
-		logDebug("Showing output. filePath=", filePath, ", time=", time.Now().Unix())
+		common.LogDebug("Showing output. filePath=", filePath, ", time=", time.Now().Unix())
 		jsCall(
 			"addOutput",
 			filePath,
@@ -91,7 +92,7 @@ func sanitizeFile(file js.Value) {
 			sanitizedContent,
 			diffPatchText,
 			isDiffEmpty,
-			getRuleFilePath(fileExtension),
+			common.GetRuleFilePath(fileExtension),
 		)
 		return nil
 	})
@@ -127,7 +128,7 @@ func sanitizeCallbackFromJS(_ js.Value, _ []js.Value) any {
 			alertError("Size of file " + filePath + " (" + strconv.Itoa(fileSizeInMB) + " MB) exceeds maximum supported file size of " + strconv.Itoa(config.MaximumInputFileSizeThroughWebsiteInMB) + " MB.")
 			return nil
 		}
-		if _, isRuleSetPresent := ruleSets[getFileExtension(filePath)]; !isRuleSetPresent {
+		if _, isRuleSetPresent := ruleSets[common.GetFileExtension(filePath)]; !isRuleSetPresent {
 			alertError("Unsupported file '" + filePath + "'. Supported file extensions are: " + strings.Join(config.SupportedFileExtensions, ", ") + ".")
 			return nil
 		}
@@ -157,21 +158,21 @@ func main() {
 		return
 	}
 
-	logDebug("SupportedFileExtensions = ", strings.Join(config.SupportedFileExtensions, ","))
+	common.LogDebug("SupportedFileExtensions = ", strings.Join(config.SupportedFileExtensions, ","))
 
 	// Load rule sets.
 	allowedFileFormats := make([]string, 0, len(config.SupportedFileExtensions))
 	for _, supportedFileExtension := range config.SupportedFileExtensions {
-		logDebug("Loading rule set for " + supportedFileExtension + " files.")
-		ruleSet := RuleSet{}
-		if err := getResponse(getRuleFilePath(supportedFileExtension), &ruleSet); err != nil {
+		common.LogDebug("Loading rule set for " + supportedFileExtension + " files.")
+		ruleSet := common.RuleSet{}
+		if err := getResponse(common.GetRuleFilePath(supportedFileExtension), &ruleSet); err != nil {
 			alertError("Error loading the rules for ." + supportedFileExtension + " files: " + err.Error())
 			continue
 		}
 		ruleSets[supportedFileExtension] = ruleSet
 		allowedFileFormats = append(allowedFileFormats, "."+supportedFileExtension)
 	}
-	logDebug("Allowed file formats: ", strings.Join(allowedFileFormats, ","))
+	common.LogDebug("Allowed file formats: ", strings.Join(allowedFileFormats, ","))
 	uploadButton := document.Call("getElementById", "upload_button")
 	// Set the callback to invoke when a file is selected. It's used for the lifetime of the page, so it's never released.
 	uploadButton.Set("oninput", js.FuncOf(sanitizeCallbackFromJS))

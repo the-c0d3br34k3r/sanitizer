@@ -6,7 +6,6 @@ package main
 // so it can run without the rest of the project.
 
 import (
-	"embed"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -17,14 +16,13 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/padaiyal/sanitizer/common"
+	"github.com/padaiyal/sanitizer/website"
 	"gopkg.in/yaml.v3"
 )
 
-//go:embed website/script/config.json
-var embeddedConfig []byte
-
-//go:embed website/rules/*.yaml
-var embeddedRules embed.FS
+// Set at build time via -ldflags "-X main.version=<version>".
+var version = "dev"
 
 // Replaced in tests.
 var exit = os.Exit
@@ -64,8 +62,8 @@ type ruleSource struct {
 }
 
 // Merges a rule file into ruleSets[extension]. Rules with the same JSON path override existing ones.
-func mergeRuleSet(ruleSets map[string]RuleSet, source ruleSource) error {
-	ruleSet := RuleSet{}
+func mergeRuleSet(ruleSets map[string]common.RuleSet, source ruleSource) error {
+	ruleSet := common.RuleSet{}
 	if err := yaml.Unmarshal(source.content, &ruleSet); err != nil {
 		return fmt.Errorf("error parsing rule file %s: %w", source.path, err)
 	}
@@ -75,7 +73,7 @@ func mergeRuleSet(ruleSets map[string]RuleSet, source ruleSource) error {
 		return nil
 	}
 	if existing.Rules == nil {
-		existing.Rules = map[string]RuleInfo{}
+		existing.Rules = map[string]common.RuleInfo{}
 	}
 	for jsonPath, ruleInfo := range ruleSet.Rules {
 		existing.Rules[jsonPath] = ruleInfo
@@ -92,11 +90,11 @@ func mergeRuleSet(ruleSets map[string]RuleSet, source ruleSource) error {
 
 // Loads the config (the built-in one if configPath is empty), and the built-in rules (unless noDefaultRules) merged
 // with the custom rule files.
-func loadConfigAndRules(configPath string, ruleFiles []string, noDefaultRules bool) (Config, map[string]RuleSet, error) {
-	config := Config{}
-	ruleSets := map[string]RuleSet{}
+func loadConfigAndRules(configPath string, ruleFiles []string, noDefaultRules bool) (common.Config, map[string]common.RuleSet, error) {
+	config := common.Config{}
+	ruleSets := map[string]common.RuleSet{}
 
-	configBytes := embeddedConfig
+	configBytes := website.Config
 	if configPath != "" {
 		var err error
 		if configBytes, err = os.ReadFile(configPath); err != nil {
@@ -110,9 +108,9 @@ func loadConfigAndRules(configPath string, ruleFiles []string, noDefaultRules bo
 	sources := []ruleSource{}
 	if !noDefaultRules {
 		for _, extension := range config.SupportedFileExtensions {
-			path := "website/" + getRuleFilePath(extension)
+			path := common.GetRuleFilePath(extension)
 			// Extensions without built-in rules can still have custom rules.
-			if content, err := embeddedRules.ReadFile(path); err == nil {
+			if content, err := website.Rules.ReadFile(path); err == nil {
 				sources = append(sources, ruleSource{extension, path, content})
 			}
 		}
@@ -140,16 +138,16 @@ func loadConfigAndRules(configPath string, ruleFiles []string, noDefaultRules bo
 	return config, ruleSets, nil
 }
 
-func sanitizeFile(inputPath string, outDir string, showDiff bool, config Config, ruleSets map[string]RuleSet, stdout io.Writer) error {
+func sanitizeFile(inputPath string, outDir string, showDiff bool, config common.Config, ruleSets map[string]common.RuleSet, stdout io.Writer) error {
 	content, err := os.ReadFile(inputPath)
 	if err != nil {
 		return err
 	}
-	outputPath := generateSanitizedFileName(inputPath)
+	outputPath := common.GenerateSanitizedFileName(inputPath)
 	if outDir != "" {
 		outputPath = filepath.Join(outDir, filepath.Base(outputPath))
 	}
-	sanitizedContent, diffPatchText, isDiffEmpty, err := Sanitize(string(content), getFileExtension(inputPath), inputPath, outputPath, ruleSets, config)
+	sanitizedContent, diffPatchText, isDiffEmpty, err := common.Sanitize(string(content), common.GetFileExtension(inputPath), inputPath, outputPath, ruleSets, config)
 	if err != nil {
 		return fmt.Errorf("%s: %w", inputPath, err)
 	}
@@ -178,7 +176,7 @@ func run(args []string, stdout io.Writer, stderr io.Writer) int {
 	noDefaultRules := flags.Bool("no-default-rules", false, "Don't load the built-in rules. Only rules passed with -rules are used.")
 	outDir := flags.String("out-dir", "", "Directory to write sanitized files to. Defaults to each input file's directory.")
 	showDiff := flags.Bool("diff", false, "Print the diff of the changes made to each file.")
-	flags.BoolVar(&verbose, "verbose", false, "Print debug logs to stderr. WARNING: These include the sensitive values being sanitized.")
+	flags.BoolVar(&common.Verbose, "verbose", false, "Print debug logs to stderr. WARNING: These include the sensitive values being sanitized.")
 	showVersion := flags.Bool("version", false, "Print the version and exit.")
 	flags.Usage = func() {
 		fmt.Fprint(stderr, usageHeader)
