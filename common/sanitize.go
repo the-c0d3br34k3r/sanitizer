@@ -2,10 +2,12 @@ package common
 
 //goland:noinspection GoUnsortedImport
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/PaesslerAG/gval"
 	"github.com/PaesslerAG/jsonpath"
 	"github.com/hexops/gotextdiff" // Library is deprecated, it needs to be replaced.
 	"github.com/hexops/gotextdiff/myers"
@@ -16,6 +18,20 @@ import (
 	"strings"
 	"sync"
 )
+
+// The language rules are written in: JSONPath, with all the gval operators (Eg: =~ for regular expressions, and ||)
+// usable in filters, so that rules can match names case-insensitively.
+var ruleLanguage = gval.NewLanguage(gval.Full(), jsonpath.Language())
+
+// Returns the values matched by the JSON path, keyed by their full paths. Same as jsonpath.GetWithPaths, in ruleLanguage.
+func getWithPaths(path string, value interface{}) (interface{}, error) {
+	ctx := context.WithValue(context.Background(), jsonpath.CollectFullPathsContextKey{}, true)
+	eval, err := ruleLanguage.NewEvaluableWithContext(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	return eval(ctx, value)
+}
 
 func convertJsonPathToKey(jsonPath string) string {
 	jsonKey := strings.ReplaceAll(jsonPath, "\"][\"", ".")
@@ -74,14 +90,14 @@ func runRuleDetectionTask(ruleDetectionTaskInput ruleDetectionTaskInput, channel
 		LogError(fmt.Errorf("unsupported action (%s) in rule %s", ruleInfo.Action, ruleJsonPath))
 		return
 	}
-	values, err := jsonpath.GetWithPaths(ruleJsonPath, ruleDetectionTaskInput.Content)
+	values, err := getWithPaths(ruleJsonPath, ruleDetectionTaskInput.Content)
 	if err != nil {
 		LogError(fmt.Errorf("error running rule %s: %w", ruleJsonPath, err))
 		return
 	}
 
 	sanitizedValuePatterns := getSanitizedValuePatterns(config)
-	// GetWithPaths always returns a map when there's no error.
+	// getWithPaths always returns a map when there's no error.
 	for jsonPath, value := range values.(map[string]interface{}) {
 		valueStr, isString := value.(string)
 		if !isString {
@@ -137,15 +153,24 @@ func Sanitize(content string, fileExtension string, inputFileName string, output
 	}
 	ruleDetectionTaskOutputs := runTasks(runRuleDetectionTask, &ruleDetectionTaskInputs)
 
-	// sjson only replaces the values, so the content stays pretty printed.
-	sanitizedContent := content
+	// When multiple rules match the same value, remove wins, so the result doesn't depend on the order the rules
+	// finish in. Other replacements of the same value are identical, as they're a hash of the value.
+	replacements := map[string]string{}
 	for _, replacementMap := range *ruleDetectionTaskOutputs {
 		for jsonPath, replacementValue := range replacementMap {
-			jsonKey := convertJsonPathToKey(jsonPath)
-			sanitizedContent, err = sjson.Set(sanitizedContent, jsonKey, replacementValue)
-			if err != nil {
-				return "", "", true, fmt.Errorf("error replacing value at %s: %w", jsonPath, err)
+			if replacements[jsonPath] != config.RemovedSecretReplacement {
+				replacements[jsonPath] = replacementValue
 			}
+		}
+	}
+
+	// sjson only replaces the values, so the content stays pretty printed.
+	sanitizedContent := content
+	for jsonPath, replacementValue := range replacements {
+		jsonKey := convertJsonPathToKey(jsonPath)
+		sanitizedContent, err = sjson.Set(sanitizedContent, jsonKey, replacementValue)
+		if err != nil {
+			return "", "", true, fmt.Errorf("error replacing value at %s: %w", jsonPath, err)
 		}
 	}
 	diffPatchText, isDiffEmpty := getDiff(content, inputFileName, sanitizedContent, outputFileName)

@@ -3,6 +3,7 @@ module github.com/padaiyal/sanitizer
 go 1.22.5
 
 require (
+	github.com/PaesslerAG/gval v1.2.2
 	github.com/PaesslerAG/jsonpath v0.1.2-0.20240529151134-87f681734c9c
 	github.com/hexops/gotextdiff v1.0.3
 	github.com/sergi/go-diff v1.3.1
@@ -13,7 +14,6 @@ require (
 )
 // To find which packages are using any of the indirect imports use `go mod why -m <indirect_imported_package>` Ex. go mod why -m github.com/blang/semver
 require (
-	github.com/PaesslerAG/gval v1.2.2 // indirect
 	github.com/blang/semver v3.5.1+incompatible // indirect // Used by selenium
 	github.com/davecgh/go-spew v1.1.1 // indirect // used by testify
 	github.com/pmezard/go-difflib v1.0.0 // indirect // used by testify

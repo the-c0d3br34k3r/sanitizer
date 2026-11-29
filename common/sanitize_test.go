@@ -263,3 +263,96 @@ func TestSanitizeErrors(t *testing.T) {
 		})
 	}
 }
+
+// Checks that each built-in HAR rule matches the values it's meant to, case-insensitively, and nothing else.
+func TestHarRules(t *testing.T) {
+	config, ruleSets := loadDefaults(t)
+	header := func(name string, value string) map[string]string {
+		return map[string]string{"name": name, "value": value}
+	}
+	sensitiveHeaders := []map[string]string{
+		header("cookie", "a=1"), header("Set-Cookie", "b=2; Path=/"),
+		header("authorization", "Bearer abc"), header("Proxy-Authorization", "Basic dXNlcjpwYXNz"),
+		header("WWW-Authenticate", "Bearer realm=x"),
+		header("x-api-key", "key1"), header("X-Goog-Api-Key", "key2"), header("Ocp-Apim-Subscription-Key", "key3"),
+		header("x-auth-token", "t1"), header("X-Amz-Security-Token", "t2"), header("x-client-data", "t3"),
+		header("X-CSRF-Token", "c1"), header("x-xsrf-token", "c2"),
+		header("X-Forwarded-For", "203.0.113.7"), header("cf-connecting-ip", "203.0.113.8"), header("Forwarded", "for=203.0.113.9"),
+	}
+	safeHeaders := []map[string]string{header("Content-Type", "application/json"), header("x-cookie-consent", "yes"), header("accept", "*/*")}
+	removedParams := []map[string]string{header("Password", "hunter2"), header("client_secret", "s1"), header("OTP", "123456")}
+	replacedParams := []map[string]string{
+		header("access_token", "q1"), header("Key", "q2"), header("code", "q3"), header("X-Amz-Signature", "q4"),
+		header("SAMLResponse", "PHNhbWw+"), header("authenticity_token", "q5"),
+	}
+	safeParams := []map[string]string{header("page", "2"), header("username", "alice")}
+
+	entry := map[string]any{
+		"serverIPAddress": "198.51.100.1",
+		"request": map[string]any{
+			"headers":     append(append([]map[string]string{}, sensitiveHeaders...), safeHeaders...),
+			"cookies":     []map[string]string{header("OTZ", "o1"), header("session", "s1")},
+			"queryString": append(append(append([]map[string]string{}, removedParams...), replacedParams...), safeParams...),
+			"postData":    map[string]any{"params": append(append(append([]map[string]string{}, removedParams...), replacedParams...), safeParams...)},
+		},
+		"response": map[string]any{"headers": safeHeaders, "cookies": []map[string]string{header("theme", "dark")}},
+	}
+	content, _ := json.Marshal(map[string]any{"log": map[string]any{"entries": []any{entry}}})
+	sanitized, _, _, err := Sanitize(string(content), "har", "in.har", "out.har", ruleSets, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var result struct {
+		Log struct {
+			Entries []struct {
+				ServerIPAddress string `json:"serverIPAddress"`
+				Request         struct {
+					Headers     []map[string]string `json:"headers"`
+					Cookies     []map[string]string `json:"cookies"`
+					QueryString []map[string]string `json:"queryString"`
+					PostData    struct {
+						Params []map[string]string `json:"params"`
+					} `json:"postData"`
+				} `json:"request"`
+				Response struct {
+					Headers []map[string]string `json:"headers"`
+					Cookies []map[string]string `json:"cookies"`
+				} `json:"response"`
+			} `json:"entries"`
+		} `json:"log"`
+	}
+	if err = json.Unmarshal([]byte(sanitized), &result); err != nil {
+		t.Fatal(err)
+	}
+	got := result.Log.Entries[0]
+
+	isReplaced := func(value string) bool { return strings.HasPrefix(value, config.SecretPrefix+"_") }
+	isRemoved := func(value string) bool { return value == config.RemovedSecretReplacement }
+	check := func(kind string, values []map[string]string, want func(string) bool, wantDescription string) {
+		t.Helper()
+		for _, value := range values {
+			if !want(value["value"]) {
+				t.Errorf("%s %q: got %q, want %s", kind, value["name"], value["value"], wantDescription)
+			}
+		}
+	}
+	isUnchanged := func(value string) bool { return !isReplaced(value) && !isRemoved(value) }
+
+	n := len(sensitiveHeaders)
+	check("header", got.Request.Headers[:n], isReplaced, "a contextual replacement")
+	check("header", got.Request.Headers[n:], isUnchanged, "it unchanged")
+	check("response header", got.Response.Headers, isUnchanged, "it unchanged")
+	for kind, params := range map[string][]map[string]string{"query string parameter": got.Request.QueryString, "form parameter": got.Request.PostData.Params} {
+		check(kind, params[:len(removedParams)], isRemoved, "it removed")
+		check(kind, params[len(removedParams):len(removedParams)+len(replacedParams)], isReplaced, "a contextual replacement")
+		check(kind, params[len(removedParams)+len(replacedParams):], isUnchanged, "it unchanged")
+	}
+	// The OTZ cookie is removed, as remove wins over the contextual replacement of all cookies.
+	check("cookie", got.Request.Cookies[:1], isRemoved, "it removed")
+	check("cookie", got.Request.Cookies[1:], isReplaced, "a contextual replacement")
+	check("response cookie", got.Response.Cookies, isReplaced, "a contextual replacement")
+	if !isReplaced(got.ServerIPAddress) {
+		t.Errorf("serverIPAddress: got %q, want a contextual replacement", got.ServerIPAddress)
+	}
+}

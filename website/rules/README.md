@@ -39,5 +39,20 @@ Values that are already sanitized (i.e. the whole value is `<SecretPrefix>_<hash
 Rules should match string values. Matched values that aren't strings (Eg: numbers or objects) are skipped and reported as errors.
 
 ### JSON path notes
-- Filters match exactly and are case sensitive (Eg: `@["name"] == "Cookie"` does not match a header named `cookie`).
+Rules are [JSONPath](https://github.com/PaesslerAG/jsonpath) expressions. Filters can use all the [gval](https://github.com/PaesslerAG/gval) operators, including:
+- `==` - Exact, case sensitive match (Eg: `@["name"] == "Cookie"` does not match a header named `cookie`).
+- `=~` - Regular expression match. Use `(?i)` to match case-insensitively, and `^...$` to match the whole name (Eg: `@["name"] =~ "(?i)^(cookie|set-cookie)$"`). Header names should be matched case-insensitively, as they're lowercase in HTTP/2 requests.
+- `||`, `&&` - Combine conditions (Eg: `@["name"] == "a" || @["name"] == "b"`).
+
+Writing the keys in single quotes avoids escaping the double quotes in them:
+```
+rules:
+  '$["log"]["entries"]..["headers"][?(@["name"] =~ "(?i)^x-api-key$")]["value"]':
+    description: Contextually replace the X-API-Key header value.
+    action: contextual_replacement
+```
+
+Other notes:
 - Don't use the recursive search operator (`..`) to match at a depth greater than 2, as it breaks the conversion to the JSON key notation.
+- Rules can overlap. If a value is matched by both a `remove` and a `contextual_replacement` rule, it's removed (Eg: [har.yaml](har.yaml) removes the `OTZ` cookie, and contextually replaces all other cookies).
+- Rules replace whole values. Secrets inside larger values, such as tokens in a URL (`request.url`) or a request or response body (`postData.text`, `content.text`), aren't sanitized.
