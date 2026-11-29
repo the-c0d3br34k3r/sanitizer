@@ -7,8 +7,25 @@ rules:
     description: Remove the OTZ cookie value.
     action: remove
   "$[\"log\"][\"entries\"]..[\"headers\"][?(@[\"name\"] == \"Cookie\")][\"value\"]":
-    description: Remove the Cookie header value.
+    description: Contextually replace the Cookie header value.
     action: contextual_replacement
   "$[\"log\"][\"entries\"]..[\"params\"][?(@[\"name\"] == \"password\")][\"value\"]":
     description: Remove the password param.
     action: remove
+  "$[\"log\"][\"entries\"]..[\"params\"][?(@[\"token\"] == \"password\")][\"value\"]":
+    description: Remove the token param.
+    action: remove
+# TODO: Ensure case insensitive matching.
+  "$[\"log\"][\"entries\"]..[\"headers\"][?(@[\"name\"] == \"set-cookie\")][\"value\"]":
+    description: Contextually replace the Set-Cookie header.
+    action: contextual_replacement
+# TODO: Need to test these rules
+  "$[\"log\"][\"entries\"]..[\"headers\"][?(@[\"name\"] == \"X-API-Key\")][\"value\"]":
+    description: Contextually replace the X-API-Key header.
+    action: contextual_replacement
+  "$[\"log\"][\"entries\"]..[\"headers\"][?(@[\"name\"] == \"Authorization\")][\"value\"]":
+    description: Contextually replace the Authorization header.
+    action: contextual_replacement
+  "$[\"log\"][\"entries\"]..[\"headers\"][?(@[\"name\"] == \"x-youtube-identity-token\")][\"value\"]":
+    description: Contextually replace the X-Youtube-Identity-Token header.
+    action: contextual_replacement

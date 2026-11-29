@@ -105,7 +105,7 @@ func runRuleDetectionTask(ruleDetectionTaskInput RuleDetectionTaskInput, channel
 	} else {
 		for jsonPath, value := range valuesMap {
 			valueStr := value.(string)
-			println("\tjsonPath=", jsonPath, "value=", valueStr)
+			defer println("\tjsonPath=", jsonPath, "value=", valueStr)
 			replacementValue := ""
 			if ruleInfo.Action == "contextual_replacement" {
 				secretPatterns := []string{secretPrefix + "_\\w+", removedSecretReplacement}
@@ -121,7 +121,7 @@ func runRuleDetectionTask(ruleDetectionTaskInput RuleDetectionTaskInput, channel
 			}
 			if replacementValue != "" {
 				if replacementValue == valueStr {
-					println("\t\tSkipping replacement as it has already been sanitized. jsonPath=", jsonPath, ", value=", valueStr)
+					defer println("\t\tSkipping replacement as it has already been sanitized. jsonPath=", jsonPath, ", value=", valueStr)
 					continue
 				} else {
 					replacementMap[jsonPath] = replacementValue
