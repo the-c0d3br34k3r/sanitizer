@@ -77,9 +77,13 @@ vet: ## Run go vet on the CLI and WASM builds.
 	go vet ./...
 	GOOS=js GOARCH=wasm go vet ./wasm ./common
 
+# Installed for the current platform, as `go run` would build it for GOOS=js when linting the WASM code.
+STATICCHECK := bin/staticcheck$(GOEXE)
+
 lint: fmt-check vet ## Check formatting, run go vet and staticcheck.
-	go run honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) ./...
-	GOOS=js GOARCH=wasm go run honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) ./wasm ./common
+	GOBIN="$(CURDIR)/bin" go install honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION)
+	$(STATICCHECK) ./...
+	GOOS=js GOARCH=wasm $(STATICCHECK) ./wasm ./common
 
 serve: website ## Build the website and serve it at http://localhost:8000.
 	python3 -m http.server 8000 --directory $(WEBSITE_BUILD_DIR)
