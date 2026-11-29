@@ -220,18 +220,23 @@ func TestSanitizeMatchesExpected(t *testing.T) {
 	}
 }
 
+// The e2e tests expect these files to have nothing to sanitize. 1.har is also copied to 2.har - 8.har by the e2e tests.
 func TestSanitizeIsIdempotent(t *testing.T) {
 	config, ruleSets := loadDefaults(t)
-	input := filepath.Join(hars, "already_sanitized.har")
-	content := readFile(t, input)
-	sanitized, diff, isDiffEmpty, err := Sanitize(content, "har", input, "out.har", ruleSets, config)
-	if err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"already_sanitized.har", "1.har"} {
+		t.Run(name, func(t *testing.T) {
+			input := filepath.Join(hars, name)
+			content := readFile(t, input)
+			sanitized, diff, isDiffEmpty, err := Sanitize(content, "har", input, "out.har", ruleSets, config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !isDiffEmpty || diff != "--- "+input+"\n+++ out.har\n" {
+				t.Errorf("file with nothing to sanitize was changed:\n%s", diff)
+			}
+			assertSameJson(t, sanitized, content)
+		})
 	}
-	if !isDiffEmpty || diff != "--- "+input+"\n+++ out.har\n" {
-		t.Errorf("already sanitized file was changed:\n%s", diff)
-	}
-	assertSameJson(t, sanitized, content)
 }
 
 func TestSanitizeErrors(t *testing.T) {

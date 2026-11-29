@@ -103,9 +103,17 @@ jobs:
         echo "CHROME_BROWSER_PATH=${CHROME_BROWSER_PATH}" >> $GITHUB_ENV
 
         FIREFOX_BROWSER_PATH="${{ steps.setup-firefox.outputs.firefox-path }}"
+        # On Windows, the path may be the install directory, or the executable with or without .exe.
         if [[ ${{ matrix.os }} == "windows-latest" ]]; then
-          FIREFOX_BROWSER_PATH="${FIREFOX_BROWSER_PATH}.exe"
+          if [[ -d "${FIREFOX_BROWSER_PATH}" ]]; then
+            FIREFOX_BROWSER_PATH="${FIREFOX_BROWSER_PATH}/firefox.exe"
+          elif [[ "${FIREFOX_BROWSER_PATH}" != *.exe ]]; then
+            FIREFOX_BROWSER_PATH="${FIREFOX_BROWSER_PATH}.exe"
+          fi
         fi
+        echo "Chrome: ${CHROME_BROWSER_PATH}"
+        echo "Firefox: ${FIREFOX_BROWSER_PATH}"
+        ls -l "${CHROME_BROWSER_PATH}" "${FIREFOX_BROWSER_PATH}"
         echo "FIREFOX_BROWSER_PATH=${FIREFOX_BROWSER_PATH}" >> $GITHUB_ENV
 
     - name: Test - End to End Tests

@@ -209,29 +209,25 @@ func ResetEnvironment() {
 	}
 }
 
+// Closes the WebDriver session and stops the service. Either can be nil, Eg: when the driver failed to start.
 func CloseWebDriverAndService(webDriver selenium.WebDriver, service *selenium.Service) {
-	var err error
-
-	err = webDriver.Close()
-	if err != nil {
-		log.Println("Error closing driver:", err)
-	}
-
-	err = webDriver.Quit()
-	if err != nil {
-		if strings.Contains(err.Error(), "invalid session id: Tried to run command without establishing a connection") {
-			log.Println("Warning: ", err)
-		} else {
-			log.Println("Error quitting driver:", err)
+	if webDriver != nil {
+		if err := webDriver.Close(); err != nil {
+			log.Println("Error closing driver:", err)
+		}
+		if err := webDriver.Quit(); err != nil {
+			if strings.Contains(err.Error(), "invalid session id: Tried to run command without establishing a connection") {
+				log.Println("Warning: ", err)
+			} else {
+				log.Println("Error quitting driver:", err)
+			}
 		}
 	}
-
-	defer func(service *selenium.Service) {
-		err := service.Stop()
-		if err != nil {
+	if service != nil {
+		if err := service.Stop(); err != nil {
 			log.Println("Error stopping service:", err)
 		}
-	}(service)
+	}
 }
 
 /*
