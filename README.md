@@ -1,5 +1,5 @@
 # sanitizer
-[![Go WASM - Build, Test & Deploy](https://github.com/padaiyal/sanitizer/actions/workflows/go_wasm_build_test_deploy.yml/badge.svg?branch=main)](https://github.com/padaiyal/sanitizer/actions/workflows/go_wasm_build_test_deploy.yml)
+[![Go WASM - Build, Test & Deploy](https://github.com/the-c0d3br34k3r/sanitizer/actions/workflows/go_wasm_build_test_deploy.yml/badge.svg?branch=main)](https://github.com/the-c0d3br34k3r/sanitizer/actions/workflows/go_wasm_build_test_deploy.yml)
 <br>
 
 Identify and sanitize sensitive information.
@@ -38,7 +38,7 @@ sanitizer session.har                                  # Writes session_sanitize
 sanitizer -rules har=my_rules.yaml -out-dir out/ *.har # Adds custom rules to the built-in ones
 sanitizer -h                                           # Lists all the options
 ```
-Download it for your platform from the [releases](https://github.com/padaiyal/sanitizer/releases) (see [how to use the release artifacts](doc/USAGE.md#release-artifacts)), or build it with `make build`. For more details, refer to [doc/USAGE.md](doc/USAGE.md#command-line-tool).
+Download it for your platform from the [releases](https://github.com/the-c0d3br34k3r/sanitizer/releases) (see [how to use the release artifacts](doc/USAGE.md#release-artifacts)), or build it with `make build`. For more details, refer to [doc/USAGE.md](doc/USAGE.md#command-line-tool).
 
 ## Development
 All build and test actions are run with `make`, both locally and in the [CI workflow](.github/workflows/go_wasm_build_test_deploy.yml). Run `make help` to list the targets.
@@ -76,7 +76,7 @@ On every pull request and push to `main`, the CI workflow lints, runs the unit t
 
 On every merge (push) to `main`, it also:
 - Builds the website (`make website`) and deploys `bin/website` to GitHub Pages. This requires the repository's *Settings > Pages > Source* to be set to *GitHub Actions*.
-- Tags the commit with a version and creates a [release](https://github.com/padaiyal/sanitizer/releases) with the command line tool binaries for Linux, macOS and Windows (amd64 and arm64), the WASM, a zip of the website, and their SHA-256 checksums. For how to use them, refer to [doc/USAGE.md](doc/USAGE.md#release-artifacts).
+- Tags the commit with a version and creates a [release](https://github.com/the-c0d3br34k3r/sanitizer/releases) with the command line tool binaries for Linux, macOS and Windows (amd64 and arm64), the WASM, a zip of the website, and their SHA-256 checksums. For how to use them, refer to [doc/USAGE.md](doc/USAGE.md#release-artifacts).
 
 #### Versioning
 Versions are formatted as `YYYY.MM.DD.N`, using the UTC date of the merge. `N` starts at `0` for the first merge of the day and is incremented for every merge after it on the same day (Eg: `2026.11.28.0`, `2026.11.28.1`, then `2026.11.29.0`).
@@ -110,7 +110,7 @@ Be sure to rebase on the latest changes periodically to pull in new bugfixes and
 *NOTE: If the rules you'd be adding/updating would benefit a wider audience, please consider adding it to the original project via an issue & pull request.*
 
 #### Custom branding
-Please ensure you follow the [terms and conditions](#Conditions).
+Please ensure you follow the [terms and conditions](#conditions).
 ##### Title
 To set a custom title:
  - In `website/script/config.json`, set the `WebsiteTitle` value to the desired title text (Eg: `ABC Sanitizer Tool`).
@@ -139,4 +139,4 @@ Other settings in `website/script/config.json`. They're also built into the comm
 You can host the website built in `bin/website` on any web server, or use GitHub Pages to host it directly from your fork (see [Continuous integration](#continuous-integration)).
 
 ## Demo
-The tool can be accessed [here](https://padaiyal.github.io/sanitizer/).
+The tool can be accessed [here](https://the-c0d3br34k3r.github.io/sanitizer/).

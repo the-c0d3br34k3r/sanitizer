@@ -3,7 +3,7 @@
 This guide covers the release artifacts, running the website locally, using the command line tool, using custom rules, and embedding the sanitizer WASM in another web app.
 
 ## Release artifacts
-Every merge to `main` creates a [release](https://github.com/padaiyal/sanitizer/releases), versioned as `YYYY.MM.DD.N` (see [Versioning](../README.md#versioning)). Each release has:
+Every merge to `main` creates a [release](https://github.com/the-c0d3br34k3r/sanitizer/releases), versioned as `YYYY.MM.DD.N` (see [Versioning](../README.md#versioning)). Each release has:
 
 | File | Contents |
 | --- | --- |
@@ -68,7 +68,7 @@ Any other HTTP server works too: run `make website` and serve `bin/website`. The
 The `sanitizer` binary sanitizes files without a browser. The default config ([`website/script/config.json`](../website/script/config.json)) and rules ([`website/rules`](../website/rules)) are built into it, so it doesn't need the rest of the project.
 
 ### Installing
-- Download the binary for your platform from the [releases](https://github.com/padaiyal/sanitizer/releases). See [Using the command line tool](#using-the-command-line-tool) for setting it up.
+- Download the binary for your platform from the [releases](https://github.com/the-c0d3br34k3r/sanitizer/releases). See [Using the command line tool](#using-the-command-line-tool) for setting it up.
 - Or build it from source with `make build`, which writes it to `bin/sanitizer`.
 
 ### Running
