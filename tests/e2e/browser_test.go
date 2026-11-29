@@ -19,13 +19,10 @@ type BrowserTestsSuite struct {
 	service                   *selenium.Service
 	driver                    selenium.WebDriver
 	dynamicallyCreateHarPaths []string
-	t                         *testing.T
 }
 
 func (suite *BrowserTestsSuite) SetupSuite() {
-	suite.t = suite.T()
-
-	suite.t.Logf("Running tests for browser %s", suite.Browser)
+	suite.T().Logf("Running tests for browser %s", suite.Browser)
 	har1Path := GetInputFilePath("1.har")
 	suite.dynamicallyCreateHarPaths = []string{}
 	for i := 2; i <= 8; i += 1 {
@@ -34,7 +31,7 @@ func (suite *BrowserTestsSuite) SetupSuite() {
 
 	err := CopyFile(har1Path, suite.dynamicallyCreateHarPaths)
 	if err != nil {
-		suite.t.Fatalf("Could not copy %s to %s. Error:%s\n", har1Path, suite.dynamicallyCreateHarPaths, err)
+		suite.T().Fatalf("Could not copy %s to %s. Error:%s\n", har1Path, suite.dynamicallyCreateHarPaths, err)
 	}
 }
 
@@ -44,21 +41,21 @@ func (suite *BrowserTestsSuite) TearDownSuite() {
 		if err == nil {
 			err = os.Remove(path)
 			if err != nil {
-				suite.t.Logf("Could not delete file (%s) due to %s", path, err)
+				suite.T().Logf("Could not delete file (%s) due to %s", path, err)
 			}
 		} else if !os.IsNotExist(err) {
-			suite.t.Logf("Could not delete file (%s) due to %s", path, err)
+			suite.T().Logf("Could not delete file (%s) due to %s", path, err)
 		}
 	}
 }
 
 func (suite *BrowserTestsSuite) SetupTest() {
 	var err error
-	suite.t.Logf("Setting up test for browser: %s", suite.Browser)
+	suite.T().Logf("Setting up test for browser: %s", suite.Browser)
 	ResetEnvironment()
 	suite.service, suite.driver, err = GetDriver(suite.Browser)
 	if err != nil {
-		suite.t.Fatalf("Error getting driver: %s", err)
+		suite.T().Fatalf("Error getting driver: %s", err)
 	}
 
 }
@@ -85,27 +82,27 @@ func (suite *BrowserTestsSuite) TestValidFlow() {
 	//Wait for page to be ready
 	err = WaitForUploadButtonIsReady(suite.driver, MaxWaitTimeout)
 	if err != nil {
-		suite.t.Fatalf("Error running test: %s", err)
+		suite.T().Fatalf("Error running test: %s", err)
 	}
 
 	t.Log("Uploading File")
 	filesToSanitizePath := append(fileNamesToSanitize, untouchedFileNames...)
 	err = UploadFiles(suite.driver, filesToSanitizePath)
 	if err != nil {
-		suite.t.Fatalf("Error running test: %s", err)
+		suite.T().Fatalf("Error running test: %s", err)
 	}
 
 	// Wait until the page is ready. Untouched file element was chosen arbitrarily
 	err = WaitForUntouchedFilesReady(suite.driver, MaxWaitTimeout)
 	if err != nil {
-		suite.t.Fatalf("Error running test: %s", err)
+		suite.T().Fatalf("Error running test: %s", err)
 	}
 
 	// Verify Untouched Files
 	t.Logf("Verifying untouched files: %s", untouchedFileNames)
 	unSanitizedElements, err := suite.driver.FindElements(selenium.ByID, "unsanitized_file_p")
 	if err != nil {
-		suite.t.Fatalf("Error running test: %s", err)
+		suite.T().Fatalf("Error running test: %s", err)
 	}
 
 	assert.Equal(t, len(untouchedFileNames), len(unSanitizedElements),
@@ -113,7 +110,7 @@ func (suite *BrowserTestsSuite) TestValidFlow() {
 	for _, unSanitizedElement := range unSanitizedElements {
 		actualUnSanitizedFileName, err := unSanitizedElement.Text()
 		if err != nil {
-			suite.t.Fatalf("Error running test: %s", err)
+			suite.T().Fatalf("Error running test: %s", err)
 		}
 
 		assert.True(t, slices.Contains(untouchedFileNames, actualUnSanitizedFileName),
@@ -124,7 +121,7 @@ func (suite *BrowserTestsSuite) TestValidFlow() {
 	downloadButton, _ := suite.driver.FindElement(selenium.ByID, "download_button_label")
 	err = downloadButton.Click()
 	if err != nil {
-		suite.t.Fatalf("Error running test: %s", err)
+		suite.T().Fatalf("Error running test: %s", err)
 	}
 	time.Sleep(25 * time.Second)
 
@@ -148,7 +145,7 @@ func (suite *BrowserTestsSuite) TestValidFlow() {
 		inputFilePath := GetInputFilePath(fileName)
 		diffs, err := getExpectedUIDiffsFromMatchingSanitizedFileContent(t, inputFilePath, downloadedSanitizedFileNamePath)
 		if err != nil {
-			suite.t.Fatalf("Error running test: %s", err)
+			suite.T().Fatalf("Error running test: %s", err)
 		}
 		sanitizedFileInfo.lines = CreateMappingOfDeletedAndInsertedStringsInDiff(diffs)
 		sanitizedFileInfos[fileName] = sanitizedFileInfo
@@ -157,20 +154,20 @@ func (suite *BrowserTestsSuite) TestValidFlow() {
 
 	values, err := suite.driver.FindElements(selenium.ByCSSSelector, ".d2h-file-wrapper")
 	if err != nil {
-		suite.t.Fatalf("Error running test: %s", err)
+		suite.T().Fatalf("Error running test: %s", err)
 	}
 
 	for _, fileDivElement := range values {
 		err = verifyFileSanitizationInUI(t, fileDivElement, sanitizedFileInfos)
 		if err != nil {
-			suite.t.Fatalf("Error running test: %s", err)
+			suite.T().Fatalf("Error running test: %s", err)
 		}
 	}
 
 	// View Rules
 	err = verifyViewRules(t, suite.driver)
 	if err != nil {
-		suite.t.Fatalf("Error running test: %s", err)
+		suite.T().Fatalf("Error running test: %s", err)
 	}
 
 }
@@ -178,20 +175,20 @@ func (suite *BrowserTestsSuite) TestValidFlow() {
 func (suite *BrowserTestsSuite) TestInvalidHarFile() {
 	filesToSanitize := []string{"invalid.har"}
 	expectedAlertTextMessage := "Error parsing '" + filesToSanitize[0] + "'"
-	uploadAndVerifyAlerts(suite.t, suite.driver, filesToSanitize, expectedAlertTextMessage)
+	uploadAndVerifyAlerts(suite.T(), suite.driver, filesToSanitize, expectedAlertTextMessage)
 }
 
 func (suite *BrowserTestsSuite) TestFileUploadExceedsSizeLimit() {
 	filesToSanitize := []string{"big.har"}
-	expectedAlertTextMessage := "Size of file big.har (53 MB) exceeds maximum supported file size of 50 MB."
-	uploadAndVerifyAlerts(suite.t, suite.driver, filesToSanitize, expectedAlertTextMessage)
+	expectedAlertTextMessage := fmt.Sprintf("Size of file big.har (53 MB) exceeds maximum supported file size of %d MB.", TestMaximumInputFileSizeInMB)
+	uploadAndVerifyAlerts(suite.T(), suite.driver, filesToSanitize, expectedAlertTextMessage)
 }
 
 func (suite *BrowserTestsSuite) TestDuplicatedFileNames() {
 
 	filesToSanitize := []string{"github.com.har", "duplicated/github.com.har"}
 	expectedAlertTextMessage := "Multiple files with the same name (github.com.har) isn't supported. Please choose files with different names."
-	uploadAndVerifyAlerts(suite.t, suite.driver, filesToSanitize, expectedAlertTextMessage)
+	uploadAndVerifyAlerts(suite.T(), suite.driver, filesToSanitize, expectedAlertTextMessage)
 
 }
 
@@ -200,7 +197,7 @@ func (suite *BrowserTestsSuite) TestFileUploadNumberExceedsLimit() {
 		"contextual_replacement.har", "github.com.har", "remove_and_contextual_replacement.har"}
 
 	expectedAlertTextMessage := "Cannot sanitize more than 10 files at a time.\nSelect a lesser number of files."
-	uploadAndVerifyAlerts(suite.t, suite.driver, filesToSanitize, expectedAlertTextMessage)
+	uploadAndVerifyAlerts(suite.T(), suite.driver, filesToSanitize, expectedAlertTextMessage)
 }
 
 func TestBrowserTestSuite(t *testing.T) {

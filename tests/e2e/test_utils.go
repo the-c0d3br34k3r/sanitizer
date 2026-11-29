@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/md5"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -114,11 +115,37 @@ func GetDriver(driverType string) (*selenium.Service, selenium.WebDriver, error)
 	return service, driver, nil
 }
 
+// The website's file size limit while testing. The website's limit is larger than the test files, so the test server
+// lowers it, so that the limit can be tested without huge test files.
+const TestMaximumInputFileSizeInMB = 50
+
+const websiteDir = "../../bin/website"
+
+// Serves the website's config, with the file size limit lowered to TestMaximumInputFileSizeInMB.
+func serveTestConfig(writer http.ResponseWriter, _ *http.Request) {
+	content, err := os.ReadFile(filepath.Join(websiteDir, "script", "config.json"))
+	if err != nil {
+		http.Error(writer, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	config := map[string]any{}
+	if err = json.Unmarshal(content, &config); err != nil {
+		http.Error(writer, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	config["MaximumInputFileSizeThroughWebsiteInMB"] = TestMaximumInputFileSizeInMB
+	writer.Header().Set("Content-Type", "application/json")
+	encoder := json.NewEncoder(writer)
+	encoder.SetEscapeHTML(false)
+	_ = encoder.Encode(config)
+}
+
 // Starts serving the website built by `make website`. It returns once the server is listening, so the browser can't load the page before
 // the server is ready.
 func RunHtmlServer() {
 	mux := http.NewServeMux()
-	mux.Handle("/", http.FileServer(http.Dir("../../bin/website")))
+	mux.Handle("/", http.FileServer(http.Dir(websiteDir)))
+	mux.HandleFunc("/script/config.json", serveTestConfig)
 	mime.AddExtensionType(".yaml", "text/yaml")
 	server = &http.Server{Handler: mux}
 
