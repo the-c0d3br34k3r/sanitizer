@@ -11,14 +11,11 @@ import (
 	"github.com/hexops/gotextdiff/myers"
 	"github.com/hexops/gotextdiff/span"
 	"github.com/tidwall/sjson"
-	"go/types"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
 )
-
-var secretReplacementsMap = map[string]string{}
 
 func convertJsonPathToKey(jsonPath string) string {
 	jsonKey := strings.ReplaceAll(jsonPath, "\"][\"", ".")
@@ -39,150 +36,118 @@ func getDiff(originalContent string, originalFileName string, modifiedContent st
 	return diff, isEmptyDiff
 }
 
-func getSecretReplacement(secret string, secretPatterns []string, prefix string) (string, error) {
-	secretReplacement, isSecretReplacementPresent := secretReplacementsMap[secret]
-
-	// Check if secret has already been replaced.
-	// Need to consider the scenario when the secret pattern matches the actual secret.
-	isSecretAlreadyReplaced := false
-	for _, secretPattern := range secretPatterns {
-		match, err := regexp.MatchString(secretPattern, secret)
-		if err != nil {
-			return secretReplacement, nil
-		}
-		if match {
-			isSecretAlreadyReplaced = true
-		}
+// Returns the patterns matching values that have already been sanitized, so that they aren't sanitized again.
+// The patterns match the whole value, so a value that only contains a replacement is still sanitized.
+func getSanitizedValuePatterns(config *Config) []*regexp.Regexp {
+	return []*regexp.Regexp{
+		regexp.MustCompile("^" + regexp.QuoteMeta(config.SecretPrefix) + `_\w+$`),
+		regexp.MustCompile("^" + regexp.QuoteMeta(config.RemovedSecretReplacement) + "$"),
 	}
-
-	if isSecretReplacementPresent || isSecretAlreadyReplaced {
-		println("Skipping contextual replacement as it has already been sanitized.", secret, "=>", secretReplacement, ", isSecretReplacementPresent = ", isSecretReplacementPresent, ", isSecretAlreadyReplaced = ", isSecretAlreadyReplaced)
-		if isSecretAlreadyReplaced {
-			return secret, nil
-		}
-		return secretReplacement, nil
-	}
-
-	hasher := sha256.New()
-	hasher.Write([]byte(secret))
-	hash := hex.EncodeToString(hasher.Sum(nil))
-	secretReplacement = prefix + "_" + hash
-	secretReplacementsMap[secret] = secretReplacement
-	return secretReplacementsMap[secret], nil
 }
 
-func runRuleDetectionTask(ruleDetectionTaskInput RuleDetectionTaskInput, channel *chan map[string]string, waitGroup *sync.WaitGroup) {
-	ruleJsonPath := ruleDetectionTaskInput.RuleJsonPath
-	ruleInfo := ruleDetectionTaskInput.RuleInfo
-	println("ruleJsonPath = ", ruleJsonPath)
-	println("Description = ", ruleInfo.Description)
-	println("Action = ", ruleInfo.Action)
-
-	removedSecretReplacement := config.RemovedSecretReplacement
-	secretPrefix := config.SecretPrefix
-
-	replacementMap := map[string]string{}
-	contentJson := interface{}(nil)
-	json.Unmarshal([]byte(*ruleDetectionTaskInput.Content), &contentJson)
-	values, err := jsonpath.GetWithPaths(ruleJsonPath, contentJson)
-	if !slices.Contains(config.SupportedActions, ruleInfo.Action) {
-		err = types.Error{Msg: "Unsupported action (" + ruleInfo.Action + ") in rule " + ruleJsonPath}
+// Returns the replacement for a secret. It's deterministic (a hash of the secret), so identical secrets get the same
+// replacement across rules, files and runs. Values that have already been sanitized are returned as is.
+func getSecretReplacement(secret string, sanitizedValuePatterns []*regexp.Regexp, prefix string) string {
+	for _, sanitizedValuePattern := range sanitizedValuePatterns {
+		if sanitizedValuePattern.MatchString(secret) {
+			return secret
+		}
 	}
-	if err != nil {
-		println("\tError running rule", ruleJsonPath)
-		errorFollowUp(
-			err,
-			false,
-		)
+	hash := sha256.Sum256([]byte(secret))
+	return prefix + "_" + hex.EncodeToString(hash[:])
+}
+
+// Finds the values matched by a rule and returns a map of their JSON paths to their replacement values.
+func runRuleDetectionTask(ruleDetectionTaskInput RuleDetectionTaskInput, channel *chan map[string]string, waitGroup *sync.WaitGroup) {
+	replacementMap := map[string]string{}
+	defer func() {
 		*channel <- replacementMap
 		waitGroup.Done()
+	}()
+
+	ruleJsonPath := ruleDetectionTaskInput.RuleJsonPath
+	ruleInfo := ruleDetectionTaskInput.RuleInfo
+	config := ruleDetectionTaskInput.Config
+	logDebug("ruleJsonPath = ", ruleJsonPath, ", Description = ", ruleInfo.Description, ", Action = ", ruleInfo.Action)
+
+	if !slices.Contains(config.SupportedActions, ruleInfo.Action) {
+		logError(fmt.Errorf("unsupported action (%s) in rule %s", ruleInfo.Action, ruleJsonPath))
 		return
 	}
-	valuesMap := values.(map[string]interface{})
-	println("Rule hits:")
-	if len(valuesMap) <= 0 {
-		println("\tNone")
-	} else {
-		for jsonPath, value := range valuesMap {
-			valueStr := value.(string)
-			defer println("\tjsonPath=", jsonPath, "value=", valueStr)
-			replacementValue := ""
-			if ruleInfo.Action == "contextual_replacement" {
-				secretPatterns := []string{secretPrefix + "_\\w+", removedSecretReplacement}
-				replacementValue, err = getSecretReplacement(valueStr, secretPatterns, secretPrefix)
-				if err != nil {
-					errorFollowUp(err, false)
-				}
-			} else if ruleInfo.Action == "remove" {
-				replacementValue = removedSecretReplacement
-			} else {
-				err = types.Error{Msg: "Unsupported action (" + ruleInfo.Action + ") for rule (" + ruleJsonPath + ")"}
-				errorFollowUp(err, false)
-			}
-			if replacementValue != "" {
-				if replacementValue == valueStr {
-					defer println("\t\tSkipping replacement as it has already been sanitized. jsonPath=", jsonPath, ", value=", valueStr)
-					continue
-				} else {
-					replacementMap[jsonPath] = replacementValue
-				}
-			}
-		}
+	values, err := jsonpath.GetWithPaths(ruleJsonPath, ruleDetectionTaskInput.Content)
+	if err != nil {
+		logError(fmt.Errorf("error running rule %s: %w", ruleJsonPath, err))
+		return
 	}
 
-	*channel <- replacementMap
-	waitGroup.Done()
+	sanitizedValuePatterns := getSanitizedValuePatterns(config)
+	// GetWithPaths always returns a map when there's no error.
+	for jsonPath, value := range values.(map[string]interface{}) {
+		valueStr, isString := value.(string)
+		if !isString {
+			logError(fmt.Errorf("rule %s matched a non string value at %s, skipping it", ruleJsonPath, jsonPath))
+			continue
+		}
+		var replacementValue string
+		switch ruleInfo.Action {
+		case "contextual_replacement":
+			replacementValue = getSecretReplacement(valueStr, sanitizedValuePatterns, config.SecretPrefix)
+		case "remove":
+			replacementValue = config.RemovedSecretReplacement
+		default:
+			logError(fmt.Errorf("action (%s) in rule %s isn't implemented", ruleInfo.Action, ruleJsonPath))
+			return
+		}
+		if replacementValue == valueStr {
+			logDebug("\tSkipping as it has already been sanitized. jsonPath=", jsonPath)
+			continue
+		}
+		replacementMap[jsonPath] = replacementValue
+	}
 }
 
+// Sanitizes JSON content using the rule set for the file extension. Returns the sanitized (pretty printed) content,
+// the diff of the changes, and whether the diff is empty.
 func Sanitize(content string, fileExtension string, inputFileName string, outputFileName string, ruleSets map[string]RuleSet, config Config) (string, string, bool, error) {
 	if !slices.Contains(config.SupportedFileExtensions, fileExtension) {
-		err := types.Error{Msg: "Unsupported file extension (" + fileExtension + "), Supported file extensions are " + strings.Join(config.SupportedFileExtensions, ",") + ""}
-		errorFollowUp(err, true)
+		return "", "", true, fmt.Errorf("unsupported file extension (%s), supported file extensions are %s", fileExtension, strings.Join(config.SupportedFileExtensions, ","))
 	}
-	sanitizedContent := strings.Clone(content)
 	ruleSet, isPresent := ruleSets[fileExtension]
 	if !isPresent {
-		err := types.Error{Msg: "Rule set not found for file extension: " + fileExtension}
-		errorFollowUp(
-			err,
-			false,
-		)
-		return "", "", true, err
+		return "", "", true, fmt.Errorf("rule set not found for file extension: %s", fileExtension)
 	}
-	println("Format = ", ruleSet.Format)
-	println("Description = ", ruleSet.Description)
-	println("Rules = ", ruleSet.Rules)
-	println("RulesCount = ", len(ruleSet.Rules))
-	ruleDetectionTaskInputs := make([]RuleDetectionTaskInput, 0)
+	prettyContent, err := toPrettyJson([]byte(content))
+	if err != nil {
+		return "", "", true, fmt.Errorf("error parsing %s: %w", inputFileName, err)
+	}
+	content = string(prettyContent)
+	var parsedContent interface{}
+	// Can't fail, as the content was just validated by toPrettyJson.
+	_ = json.Unmarshal(prettyContent, &parsedContent)
+
+	logDebug("Format = ", ruleSet.Format, ", Description = ", ruleSet.Description, ", RulesCount = ", len(ruleSet.Rules))
+	ruleDetectionTaskInputs := make([]RuleDetectionTaskInput, 0, len(ruleSet.Rules))
 	for ruleJsonPath, ruleInfo := range ruleSet.Rules {
-		println("Adding ", ruleJsonPath, ruleInfo.Description)
-		ruleDetectionTaskInput := RuleDetectionTaskInput{
-			Content:      &content,
+		ruleDetectionTaskInputs = append(ruleDetectionTaskInputs, RuleDetectionTaskInput{
+			Content:      parsedContent,
 			RuleJsonPath: ruleJsonPath,
 			RuleInfo:     ruleInfo,
 			Config:       &config,
-		}
-		ruleDetectionTaskInputs = append(ruleDetectionTaskInputs, ruleDetectionTaskInput)
+		})
 	}
 	ruleDetectionTaskOutputs := runTasks(runRuleDetectionTask, &ruleDetectionTaskInputs)
 
-	println("Sanitization starting")
+	// sjson only replaces the values, so the content stays pretty printed.
+	sanitizedContent := content
 	for _, replacementMap := range *ruleDetectionTaskOutputs {
 		for jsonPath, replacementValue := range replacementMap {
 			jsonKey := convertJsonPathToKey(jsonPath)
-			println("\tjsonPath=", jsonPath, ", jsonKey=", jsonKey, ", replacement=", replacementValue)
-			var err error = nil
 			sanitizedContent, err = sjson.Set(sanitizedContent, jsonKey, replacementValue)
 			if err != nil {
-				errorFollowUp(err, false)
+				return "", "", true, fmt.Errorf("error replacing value at %s: %w", jsonPath, err)
 			}
 		}
 	}
-	sanitizedContentBytes, err := toPrettyJson([]byte(sanitizedContent))
-	if err != nil {
-		errorFollowUp(err, true)
-	}
-	sanitizedContent = string(sanitizedContentBytes)
 	diffPatchText, isDiffEmpty := getDiff(content, inputFileName, sanitizedContent, outputFileName)
 	return sanitizedContent, diffPatchText, isDiffEmpty, nil
 }

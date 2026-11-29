@@ -1,18 +1,18 @@
+//go:build js && wasm
+
 package main
 
 //goland:noinspection
 import (
-	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"gopkg.in/yaml.v3"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall/js"
 	"time"
 )
@@ -20,138 +20,73 @@ import (
 var jsGlobal = js.Global()
 var jsCall = jsGlobal.Call
 
-type RuleDetectionTaskInput struct {
-	Content      *string
-	RuleJsonPath string
-	RuleInfo     RuleInfo
-	Config       *Config
-}
-
-// Generic method to run tasks in parallel.
-func runTasks[I any, O any](task func(I, *chan O, *sync.WaitGroup), taskInputs *[]I) *[]O {
-	tasksCount := len(*taskInputs)
-	waitGroup := sync.WaitGroup{}
-	taskOutputs := make([]O, tasksCount)
-	channel := make(chan O, tasksCount)
-	for _, taskInput := range *taskInputs {
-		// We add 1 to the wait group. Each worker will decrease it by 1 once it's done.
-		waitGroup.Add(1)
-
-		// Spawn a goroutine
-		go task(taskInput, &channel, &waitGroup)
-	}
-	// Now we wait for all tasks to finish.
-	waitGroup.Wait()
-
-	// Close the channel or the following loop will get stuck.
-	close(channel)
-
-	for taskOutput := range channel {
-		taskOutputs = append(taskOutputs, taskOutput)
-	}
-	return &taskOutputs
-}
-
-type Config struct {
-	MaximumInputFileSizeThroughWebsiteInMB int      `json:"MaximumInputFileSizeThroughWebsiteInMB"`
-	MaximumInputFilesThroughWebsite        int      `json:"MaximumInputFilesThroughWebsite"`
-	RemovedSecretReplacement               string   `json:"RemovedSecretReplacement"`
-	SecretPrefix                           string   `json:"SecretPrefix"`
-	SupportedFileExtensions                []string `json:"SupportedFileExtensions"`
-	SupportedActions                       []string `json:"SupportedActions"`
-}
-
-type RuleInfo struct {
-	Description string `yaml:"description"`
-	Action      string `yaml:"action"`
-}
-
-type RuleSet struct {
-	Description string              `yaml:"description"`
-	Format      string              `yaml:"format"`
-	Rules       map[string]RuleInfo `yaml:"rules"`
-}
+var document = jsGlobal.Get("document")
 
 var config = Config{}
 var ruleSets = map[string]RuleSet{}
-var document = jsGlobal.Get("document")
 
-func errorFollowUp(err error, exit bool) {
-	println("error=", err.Error())
-	if exit {
-		os.Exit(1)
-	}
+// Shows an error to the user and resets the page.
+func alertError(message string) {
+	logError(errors.New(message))
+	jsCall("resetPageAfterAlert", message)
 }
 
-func getResponse[T interface{}](url string, responseStruct *T) ([]byte, error) {
-	/**
-	Make an HTTP GET request to the specified URL and marshal the response body into
-	the provided struct object.
-	*/
-	println("url = ", url)
+// Makes an HTTP GET request to the URL and unmarshals the response body into responseStruct,
+// as JSON or YAML based on the URL's extension.
+func getResponse[T interface{}](url string, responseStruct *T) error {
+	logDebug("url = ", url)
 	response, err := http.Get(url)
-	if response == nil || response.StatusCode != 200 || err != nil {
-		return nil, err
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("GET %s returned status %d", url, response.StatusCode)
 	}
 	bodyBytes, err := io.ReadAll(response.Body)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	err = response.Body.Close()
-	if err == nil && responseStruct != nil {
-		contentType := response.Header.Get("Content-Type")
-		fmt.Println("Content-Type = ", contentType)
-		fmt.Println("Body = ", string(bodyBytes))
-		if strings.Contains(contentType, "application/json") {
-			err = json.Unmarshal(bodyBytes, responseStruct)
-		} else if strings.Contains(contentType, "application/yaml") || strings.Contains(contentType, "text/yaml") {
-			err = yaml.Unmarshal(bodyBytes, responseStruct)
-		}
+	switch filepath.Ext(url) {
+	case ".json":
+		return json.Unmarshal(bodyBytes, responseStruct)
+	case ".yaml", ".yml":
+		return yaml.Unmarshal(bodyBytes, responseStruct)
+	default:
+		return fmt.Errorf("unsupported file type: %s", url)
 	}
-	return bodyBytes, err
 }
 
-func getRuleFilePath(fileExtension string) string {
-	return "rules/" + fileExtension + ".yaml"
-}
+func sanitizeFile(file js.Value) {
+	filePath := file.Get("name").String()
+	fileExtension := getFileExtension(filePath)
+	var onLoaded, onError js.Func
+	release := func() {
+		onLoaded.Release()
+		onError.Release()
+	}
+	onLoaded = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		defer release()
+		data := jsGlobal.Get("Uint8Array").New(args[0])
+		content := make([]byte, data.Get("length").Int())
+		js.CopyBytesToGo(content, data)
 
-func toPrettyJson(b []byte) ([]byte, error) {
-	var out bytes.Buffer
-	err := json.Indent(&out, b, "", "  ")
-	return out.Bytes(), err
-}
-
-func generateSanitizedFileName(filePath string) string {
-	splitIndex := strings.LastIndex(filePath, ".")
-	return filePath[:splitIndex] + "_sanitized." + filePath[splitIndex+1:]
-}
-
-func sanitizeFileTask(file js.Value, errorsChannel *chan error, waitGroup *sync.WaitGroup) {
-	var err error = nil
-	file.Call("arrayBuffer").Call("then", js.FuncOf(func(v js.Value, x []js.Value) any {
-		data := jsGlobal.Get("Uint8Array").New(x[0])
-		dst := make([]byte, data.Get("length").Int())
-		js.CopyBytesToGo(dst, data)
-		filePath := file.Get("name").String()
-		fileExtension := filepath.Ext(filePath)[1:]
-		unsanitizedContentBytes, err := toPrettyJson(dst)
+		unsanitizedContent, err := toPrettyJson(content)
 		if err != nil {
-			jsCall("resetPageAfterAlert", "Error parsing '"+filePath+"' : "+err.Error())
-			errorFollowUp(err, false)
+			alertError("Error parsing '" + filePath + "' : " + err.Error())
 			return nil
 		}
-		unsanitizedContent := string(unsanitizedContentBytes)
-		println("Rule sets available: ", len(ruleSets))
 		sanitizedFileName := generateSanitizedFileName(filePath)
-		sanitizedContent, diffPatchText, isDiffEmpty, err := Sanitize(unsanitizedContent, fileExtension, filePath, sanitizedFileName, ruleSets, config)
+		sanitizedContent, diffPatchText, isDiffEmpty, err := Sanitize(string(content), fileExtension, filePath, sanitizedFileName, ruleSets, config)
 		if err != nil {
-			errorFollowUp(err, false)
+			alertError("Error sanitizing '" + filePath + "': " + err.Error())
+			return nil
 		}
-		println("Showing output. filePath=", filePath, ", time=", time.Now().Unix())
+		logDebug("Showing output. filePath=", filePath, ", time=", time.Now().Unix())
 		jsCall(
 			"addOutput",
 			filePath,
-			unsanitizedContent,
+			string(unsanitizedContent),
 			sanitizedFileName,
 			sanitizedContent,
 			diffPatchText,
@@ -159,9 +94,13 @@ func sanitizeFileTask(file js.Value, errorsChannel *chan error, waitGroup *sync.
 			getRuleFilePath(fileExtension),
 		)
 		return nil
-	}))
-	*errorsChannel <- err
-	waitGroup.Done()
+	})
+	onError = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		defer release()
+		alertError("Error reading '" + filePath + "': " + args[0].Call("toString").String())
+		return nil
+	})
+	file.Call("arrayBuffer").Call("then", onLoaded, onError)
 }
 
 func sanitizeCallbackFromJS(_ js.Value, _ []js.Value) any {
@@ -173,30 +112,38 @@ func sanitizeCallbackFromJS(_ js.Value, _ []js.Value) any {
 	filesCount := filesElement.Get("length").Int()
 	if filesCount <= 0 {
 		return nil
-	} else if filesCount > config.MaximumInputFilesThroughWebsite {
-		jsCall("resetPageAfterAlert", "Cannot sanitize more than "+strconv.Itoa(config.MaximumInputFilesThroughWebsite)+" files at a time.\nSelect a lesser number of files.")
-	} else {
-		jsCall("clearOutputs")
-		jsCall("showElement", "display_panel")
-		jsCall("showElement", "overlay-spinner", "flex")
-		files := make([]js.Value, filesCount)
-		filesIterated := map[string]int{}
-		for index := 0; index < filesCount; index++ {
-			file := filesElement.Call("item", index)
-			fileSizeInMB := file.Get("size").Int() / (1024 * 1024)
-			filePath := file.Get("name").String()
-			if fileSizeInMB > config.MaximumInputFileSizeThroughWebsiteInMB {
-				jsCall("resetPageAfterAlert", "Size of file "+filePath+" ("+strconv.Itoa(fileSizeInMB)+" MB) exceeds maximum supported file size of "+strconv.Itoa(config.MaximumInputFileSizeThroughWebsiteInMB)+" MB.")
-				return nil
-			}
-			if _, isPresent := filesIterated[filePath]; isPresent {
-				jsCall("resetPageAfterAlert", "Multiple files with the same name ("+filePath+") isn't supported. Please choose files with different names.")
-				return nil
-			}
-			filesIterated[filePath] = 1
-			files[index] = file
+	}
+	if filesCount > config.MaximumInputFilesThroughWebsite {
+		alertError("Cannot sanitize more than " + strconv.Itoa(config.MaximumInputFilesThroughWebsite) + " files at a time.\nSelect a lesser number of files.")
+		return nil
+	}
+	files := make([]js.Value, 0, filesCount)
+	filesIterated := map[string]bool{}
+	for index := 0; index < filesCount; index++ {
+		file := filesElement.Call("item", index)
+		fileSizeInMB := file.Get("size").Int() / (1024 * 1024)
+		filePath := file.Get("name").String()
+		if fileSizeInMB > config.MaximumInputFileSizeThroughWebsiteInMB {
+			alertError("Size of file " + filePath + " (" + strconv.Itoa(fileSizeInMB) + " MB) exceeds maximum supported file size of " + strconv.Itoa(config.MaximumInputFileSizeThroughWebsiteInMB) + " MB.")
+			return nil
 		}
-		_ = runTasks(sanitizeFileTask, &files)
+		if _, isRuleSetPresent := ruleSets[getFileExtension(filePath)]; !isRuleSetPresent {
+			alertError("Unsupported file '" + filePath + "'. Supported file extensions are: " + strings.Join(config.SupportedFileExtensions, ", ") + ".")
+			return nil
+		}
+		if filesIterated[filePath] {
+			alertError("Multiple files with the same name (" + filePath + ") isn't supported. Please choose files with different names.")
+			return nil
+		}
+		filesIterated[filePath] = true
+		files = append(files, file)
+	}
+	jsCall("clearOutputs")
+	jsCall("showElement", "display_panel")
+	jsCall("showElement", "overlay-spinner", "flex")
+	// Files are read asynchronously, and each is sanitized in its own callback.
+	for _, file := range files {
+		sanitizeFile(file)
 	}
 	return nil
 }
@@ -204,37 +151,32 @@ func sanitizeCallbackFromJS(_ js.Value, _ []js.Value) any {
 // Start of execution.
 func main() {
 	// Load config.
-	_, err := getResponse("script/config.json", &config)
-	if err != nil {
-		errorFollowUp(err, true)
+	if err := getResponse("script/config.json", &config); err != nil {
+		// The page can't work without the config.
+		alertError("Error loading the config: " + err.Error())
+		return
 	}
 
-	println("SupportedFileExtensions = ", strings.Join(config.SupportedFileExtensions, ","))
+	logDebug("SupportedFileExtensions = ", strings.Join(config.SupportedFileExtensions, ","))
 
 	// Load rule sets.
-	allowedFileFormats := ""
+	allowedFileFormats := make([]string, 0, len(config.SupportedFileExtensions))
 	for _, supportedFileExtension := range config.SupportedFileExtensions {
-		println("Loading rule set for " + supportedFileExtension + " files.")
-		ruleSetStruct := RuleSet{}
-		_, err := getResponse(getRuleFilePath(supportedFileExtension), &ruleSetStruct)
-
-		if err != nil {
-			println("Error loading rule set for " + supportedFileExtension + " files.")
-			errorFollowUp(err, false)
-		} else {
-			ruleSets[supportedFileExtension] = ruleSetStruct
-			if allowedFileFormats != "" {
-				allowedFileFormats += ","
-			}
-			allowedFileFormats += "." + supportedFileExtension
+		logDebug("Loading rule set for " + supportedFileExtension + " files.")
+		ruleSet := RuleSet{}
+		if err := getResponse(getRuleFilePath(supportedFileExtension), &ruleSet); err != nil {
+			alertError("Error loading the rules for ." + supportedFileExtension + " files: " + err.Error())
+			continue
 		}
+		ruleSets[supportedFileExtension] = ruleSet
+		allowedFileFormats = append(allowedFileFormats, "."+supportedFileExtension)
 	}
-	println("Allowed file formats: ", allowedFileFormats)
+	logDebug("Allowed file formats: ", strings.Join(allowedFileFormats, ","))
 	uploadButton := document.Call("getElementById", "upload_button")
-	// Set the callback to invoke when a file is selected.
+	// Set the callback to invoke when a file is selected. It's used for the lifetime of the page, so it's never released.
 	uploadButton.Set("oninput", js.FuncOf(sanitizeCallbackFromJS))
 	// Restricts the file types that can be loaded based on rule set availability.
-	uploadButton.Call("setAttribute", "accept", allowedFileFormats)
+	uploadButton.Call("setAttribute", "accept", strings.Join(allowedFileFormats, ","))
 
 	// Keep the script running for callbacks to be processed.
 	select {}

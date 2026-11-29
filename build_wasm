@@ -1,3 +1,0 @@
-cp "$(go env GOROOT)/misc/wasm/wasm_exec.js" script
-
-GOOS=js GOARCH=wasm go build -o script/main.wasm -buildvcs=false

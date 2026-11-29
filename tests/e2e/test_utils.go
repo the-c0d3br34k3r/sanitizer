@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"mime"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -71,6 +72,9 @@ func GetDriver(driverType string) (*selenium.Service, selenium.WebDriver, error)
 	if driverType == FIREFOX {
 		fullPath = filepath.Join(path, fmt.Sprintf("geckodriver_%s_%s", osType, os.Getenv("GECKO_DRIVER_VERSION")))
 		service, err = selenium.NewGeckoDriverService(fullPath, seleniumPort)
+		if err != nil {
+			return nil, nil, fmt.Errorf("error starting geckodriver (%s): %w", fullPath, err)
+		}
 		prefs["browser.download.dir"] = DownloadPath
 		prefs["browser.download.folderList"] = 2
 
@@ -80,6 +84,9 @@ func GetDriver(driverType string) (*selenium.Service, selenium.WebDriver, error)
 	} else if driverType == CHROME {
 		fullPath = filepath.Join(path, fmt.Sprintf("chromedriver_%s_%s", osType, os.Getenv("CHROME_DRIVER_VERSION")))
 		service, err = selenium.NewChromeDriverService(fullPath, seleniumPort)
+		if err != nil {
+			return nil, nil, fmt.Errorf("error starting chromedriver (%s): %w", fullPath, err)
+		}
 		prefs["download.default_directory"] = DownloadPath
 		prefs["profile.default_content_setting_values.automatic_downloads"] = 1
 
@@ -91,34 +98,39 @@ func GetDriver(driverType string) (*selenium.Service, selenium.WebDriver, error)
 
 	driver, err := selenium.NewRemote(caps, urlPrefix)
 	if err != nil {
-		log.Fatal("Error (caps):", err)
+		_ = service.Stop()
+		return nil, nil, fmt.Errorf("error creating the WebDriver session: %w", err)
 	}
 
 	// maximize the current window to avoid responsive rendering
-	err = driver.MaximizeWindow("")
-	if err != nil {
-		log.Fatal("Error (Window):", err)
+	if err = driver.MaximizeWindow(""); err == nil {
+		err = driver.Get(fmt.Sprintf("http://localhost:%d", httpServerPort))
 	}
-
-	err = driver.Get(fmt.Sprintf("http://localhost:%d", httpServerPort))
 	if err != nil {
-		log.Fatal("Error (Get):", err)
+		CloseWebDriverAndService(driver, service)
+		return nil, nil, fmt.Errorf("error opening the website: %w", err)
 	}
 
 	return service, driver, nil
 }
 
+// Starts serving the website. It returns once the server is listening, so the browser can't load the page before
+// the server is ready.
 func RunHtmlServer() {
-	server = &http.Server{
-		Addr: fmt.Sprintf(":%d", httpServerPort),
-	}
-
-	http.Handle("/", http.FileServer(http.Dir("../../")))
+	mux := http.NewServeMux()
+	mux.Handle("/", http.FileServer(http.Dir("../../website")))
 	mime.AddExtensionType(".yaml", "text/yaml")
+	server = &http.Server{Handler: mux}
 
-	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+	listener, err := net.Listen("tcp", fmt.Sprintf(":%d", httpServerPort))
+	if err != nil {
 		log.Fatalf("HTTP server error: %v", err)
 	}
+	go func() {
+		if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("HTTP server error: %v", err)
+		}
+	}()
 }
 
 func SetUp() {
@@ -136,7 +148,7 @@ func SetUp() {
 	httpServerPort = 3000
 	MaxWaitTimeout = 90 * time.Second
 
-	go RunHtmlServer()
+	RunHtmlServer()
 }
 
 func TearDown() {
@@ -203,7 +215,7 @@ func UploadFiles(webDriver selenium.WebDriver, filesToSanitize []string) error {
 
 	productElement, err := webDriver.FindElement(selenium.ByID, "upload_button")
 	if err != nil {
-		log.Fatal("Error finding upload button:", err)
+		return fmt.Errorf("error finding upload button: %w", err)
 	}
 	var allAbsolutePaths strings.Builder
 
@@ -215,9 +227,8 @@ func UploadFiles(webDriver selenium.WebDriver, filesToSanitize []string) error {
 		}
 	}
 
-	err = productElement.SendKeys(allAbsolutePaths.String())
-	if err != nil {
-		log.Fatal("Error Sending file paths:", err)
+	if err = productElement.SendKeys(allAbsolutePaths.String()); err != nil {
+		return fmt.Errorf("error sending file paths: %w", err)
 	}
 	return nil
 }

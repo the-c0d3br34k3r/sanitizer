@@ -1,5 +1,6 @@
 # This workflow will build a golang project
 # For more information see: https://docs.github.com/en/actions/automating-builds-and-tests/building-and-testing-go
+# All build and test steps run through the Makefile. Run `make help` to list the targets.
 
 name: Go WASM - Build, Test & Deploy
 
@@ -17,6 +18,45 @@ env:
   GECKO_DRIVER_VERSION: '0.35.0'
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Go
+      uses: actions/setup-go@v4
+      with:
+        go-version: ${{ env.GO_VERSION }}
+
+    - name: Lint
+      run: make lint
+
+  unit-tests:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, macos-latest, windows-latest ]
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Go
+      uses: actions/setup-go@v4
+      with:
+        go-version: ${{ env.GO_VERSION }}
+
+    - name: Unit tests (100% coverage required)
+      shell: bash
+      run: make test
+
+    - name: Unit tests with the race detector
+      if: matrix.os == 'ubuntu-latest'
+      run: make test-race
+
+    - name: Build the CLI binary
+      shell: bash
+      run: make build
+
   build:
     runs-on: ${{ matrix.os }}
     strategy:
@@ -38,7 +78,7 @@ jobs:
 
     - name: Build
       shell: bash
-      run: ./build_wasm
+      run: make build-wasm
 
     - name: Get WebDrivers
       uses: actions/checkout@v4
@@ -65,7 +105,7 @@ jobs:
       run: |
         CHROME_BROWSER_PATH="${{ steps.setup-chrome.outputs.chrome-path }}"
         echo "CHROME_BROWSER_PATH=${CHROME_BROWSER_PATH}" >> $GITHUB_ENV
-        
+
         FIREFOX_BROWSER_PATH="${{ steps.setup-firefox.outputs.firefox-path }}"
         if [[ ${{ matrix.os }} == "windows-latest" ]]; then
           FIREFOX_BROWSER_PATH="${FIREFOX_BROWSER_PATH}.exe"
@@ -74,8 +114,7 @@ jobs:
 
     - name: Test - End to End Tests
       shell: bash
-      run: |
-        ./run_tests
+      run: make test-e2e
 
     - name: Commit and push WASM static pages
       if: github.event_name == 'push' && matrix.os == 'ubuntu-latest'
@@ -85,6 +124,82 @@ jobs:
       run: |
         git config --global user.name "${{ env.CI_COMMIT_AUTHOR }}"
         git config --global user.email "${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com"
-        git add --force script/*.wasm
+        git add --force website/script/*.wasm
         git commit -a -m "${{ env.CI_COMMIT_MESSAGE }}"
         git push
+
+  # Deploys the website directory to GitHub Pages.
+  # Requires the repository's Settings > Pages > Source to be set to "GitHub Actions".
+  deploy-website:
+    needs: [ lint, unit-tests, build ]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Go
+      uses: actions/setup-go@v4
+      with:
+        go-version: ${{ env.GO_VERSION }}
+
+    - name: Build
+      run: make build-wasm
+
+    - uses: actions/configure-pages@v5
+
+    - uses: actions/upload-pages-artifact@v3
+      with:
+        path: website
+
+    - name: Deploy to GitHub Pages
+      id: deployment
+      uses: actions/deploy-pages@v4
+
+  # Tags the commit as YYYY.MM.DD.<N>, where N starts at 0 and is incremented for every merge on the same (UTC) day,
+  # and releases the CLI binaries for it.
+  release:
+    needs: [ lint, unit-tests, build ]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # Releases run one at a time, so that two merges can't get the same version.
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0 # Fetches the existing tags.
+
+    - name: Set up Go
+      uses: actions/setup-go@v4
+      with:
+        go-version: ${{ env.GO_VERSION }}
+
+    - name: Get the version
+      id: version
+      run: |
+        git fetch --tags --force
+        today="$(date -u +%Y.%m.%d)"
+        last="$(git tag --list "${today}.*" | awk -F. '{ print $4 }' | sort -n | tail -n 1)"
+        if [ -z "${last}" ]; then next=0; else next=$((last + 1)); fi
+        echo "version=${today}.${next}" >> "$GITHUB_OUTPUT"
+
+    - name: Build the release binaries
+      run: make dist VERSION=${{ steps.version.outputs.version }}
+
+    - name: Create the release
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ steps.version.outputs.version }}
+      run: gh release create "${VERSION}" dist/* --target "${GITHUB_SHA}" --title "${VERSION}" --generate-notes

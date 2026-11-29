@@ -1,10 +1,12 @@
 # sanitizer
 [![Go WASM - Build, Test & Deploy](https://github.com/padaiyal/sanitizer/actions/workflows/go_wasm_build_test_deploy.yml/badge.svg?branch=main)](https://github.com/padaiyal/sanitizer/actions/workflows/go_wasm_build_test_deploy.yml)
-[![pages-build-deployment](https://github.com/padaiyal/sanitizer/actions/workflows/pages/pages-build-deployment/badge.svg)](https://github.com/padaiyal/sanitizer/actions/workflows/pages/pages-build-deployment) <br>
+<br>
 
 Identify and sanitize sensitive information.
 
 ## Support
+The sanitizer can be used through the [website](#demo) or the [command line tool](#command-line-tool).
+
 The following browsers are supported:
 - Google Chrome
 - Firefox
@@ -12,24 +14,76 @@ The following browsers are supported:
 Multiple files can be sanitized at the same time.<br>
 
 ### Limitations
-- Maximum of 10 files can be sanitized at a time.
-- Each file cannot exceed 50 MB.
+- Maximum of 10 files can be sanitized at a time through the website.
+- Each file cannot exceed 500 MB through the website.
 - Only HAR files are supported at the moment.
 
-## Build
-To build the WASM code, run `build_wasm`.
-```
-./build_wasm
-```
-And then you can open `index.html` on any supported browser.
+The website's file count and size limits can be changed in [`website/script/config.json`](website/script/config.json) (see [Configuration](#configuration)).
 
-To run tests, run `run_tests`.
+## Project layout
+| Path | Contents |
+| --- | --- |
+| `website/` | The website: `index.html`, CSS, images, JavaScript, the config (`script/config.json`) and the rules (`rules/`). This directory is what gets hosted. |
+| `*.go` | The sanitizer. It's compiled to WASM for the website (`wasm_main.go`) and to a standalone binary for the command line (`cli_main.go`). |
+| `tests/e2e/` | End-to-end browser tests. |
+| `doc/` | Documentation. |
+
+## Command line tool
+The standalone `sanitizer` binary has the default config and rules built in, so it doesn't need the rest of the project.
 ```
-./run_tests
+sanitizer session.har                                  # Writes session_sanitized.har
+sanitizer -rules har=my_rules.yaml -out-dir out/ *.har # Adds custom rules to the built-in ones
+sanitizer -h                                           # Lists all the options
 ```
+Download it for your platform from the [releases](https://github.com/padaiyal/sanitizer/releases), or build it with `make build`. For more details, refer to [doc/USAGE.md](doc/USAGE.md#command-line-tool).
+
+## Development
+All build and test actions are run with `make`, both locally and in the [CI workflow](.github/workflows/go_wasm_build_test_deploy.yml). Run `make help` to list the targets.
+
+| Command | Description |
+| --- | --- |
+| `make build-wasm` | Build the website's WASM (`website/script/main.wasm`). |
+| `make serve` | Build the WASM and serve the website at http://localhost:8000. |
+| `make build` | Build the command line tool for your platform to `bin/sanitizer`. |
+| `make dist VERSION=<version>` | Build the command line tool for all release platforms to `dist/`, with checksums. |
+| `make test` | Run the unit tests. Fails if the coverage is below 100%. |
+| `make test-race` | Run the unit tests with the race detector (requires cgo). |
+| `make test-e2e` | Build the WASM and run the end-to-end browser tests. See the [prerequisites](#end-to-end-test-prerequisites). |
+| `make fmt` | Format the Go code. |
+| `make lint` | Check the formatting, and run `go vet` and [staticcheck](https://staticcheck.dev). |
+| `make all` | Lint, run the unit tests, and build the command line tool and WASM. |
+| `make clean` | Remove the build outputs. |
+
+Opening `website/index.html` directly from disk (`file://`) won't work, as the WASM fetches the config and rule files over HTTP. Use `make serve` or any other HTTP server.
+
+*NOTE: The Makefile ignores the untracked `vendor` directory (`GOFLAGS=-mod=mod`), so an out of date `vendor` directory doesn't break the build.*
+
+#### End-to-end test prerequisites
+The e2e tests drive Chrome and Firefox through Selenium and need:
+- The WebDriver binaries from the [`padaiyal/depot`](https://github.com/padaiyal/depot) repository's `webdriver` directory, checked out to `depot/webdriver` at the project root. Drivers are looked up as `chromedriver_<os>_<CHROME_DRIVER_VERSION>` and `geckodriver_<os>_<GECKO_DRIVER_VERSION>`.
+- The following environment variables:
+    - `CHROME_DRIVER_VERSION`, `GECKO_DRIVER_VERSION` - WebDriver versions to use.
+    - `CHROME_BROWSER_PATH`, `FIREFOX_BROWSER_PATH` - Paths to the browser binaries.
+
+Refer to the [CI workflow](.github/workflows/go_wasm_build_test_deploy.yml) for the versions currently tested.
+
+### Continuous integration
+On every pull request and push to `main`, the CI workflow lints, runs the unit tests (on Linux, macOS and Windows) and runs the end-to-end tests.
+
+On every merge (push) to `main`, it also:
+- Rebuilds `website/script/main.wasm` and commits it.
+- Deploys the `website` directory to GitHub Pages. This requires the repository's *Settings > Pages > Source* to be set to *GitHub Actions*.
+- Tags the commit with a version and creates a [release](https://github.com/padaiyal/sanitizer/releases) with the command line tool binaries for Linux, macOS and Windows (amd64 and arm64), and their SHA-256 checksums.
+
+#### Versioning
+Versions are formatted as `YYYY.MM.DD.N`, using the UTC date of the merge. `N` starts at `0` for the first merge of the day and is incremented for every merge after it on the same day (Eg: `2026.11.28.0`, `2026.11.28.1`, then `2026.11.29.0`).
+
+The version of a binary is shown by `sanitizer -version`.
 
 ## Usage
-After building the WASM file, you can host the project as static content to be served on any HTTP server.
+After building the WASM file, you can host the `website` directory as static content on any HTTP server.
+
+For running locally, using the command line tool, using custom rules, and embedding the sanitizer in another web app, refer to [doc/USAGE.md](doc/USAGE.md).
 
 ### Host custom version
 
@@ -46,9 +100,9 @@ You can fork this repository to maintain you own version of this project.<br>
 Be sure to rebase on the latest changes periodically to pull in new bugfixes and features.
 
 #### Adding/Updating the rules.
-- The rule files can be found in the `rules` directory.<br>
+- The rule files can be found in the `website/rules` directory.<br>
 - There are separate rule files for each file format (Eg: `har.yaml`)<br>
-- For more info on writing rules refer to [rules/README.md](rules/README.md).<br>
+- For more info on writing rules refer to [website/rules/README.md](website/rules/README.md).<br>
 
 *NOTE: If the rules you'd be adding/updating would benefit a wider audience, please consider adding it to the original project via an issue & pull request.*
 
@@ -56,17 +110,30 @@ Be sure to rebase on the latest changes periodically to pull in new bugfixes and
 Please ensure you follow the [terms and conditions](#Conditions).
 ##### Title
 To set a custom title:
- - In `script/config.json`, set the `WebsiteTitle` value to the desired title text (Eg: `ABC Sanitizer Tool`).
+ - In `website/script/config.json`, set the `WebsiteTitle` value to the desired title text (Eg: `ABC Sanitizer Tool`).
  - The recommended title text length is less than 30 characters.
  - The title text is displayed as the tab title and in the navbar.
 ##### Logo
 To use a custom logo for the tab and navbar:
-- In `script/config.json`, set the `WebsiteIconPath` value to the path of your image (Eg: `img/icon.png`).
+- In `website/script/config.json`, set the `WebsiteIconPath` value to the path of your image, relative to the `website` directory (Eg: `img/icon.png` for `website/img/icon.png`).
 - The recommended minimum image resolution is 240x240.
 - Supported file formats: JPEG, PNG.
 
+#### Configuration
+Other settings in `website/script/config.json`. They're also built into the command line tool, which can use a different config with `-config`:
+
+| Key | Description |
+| --- | --- |
+| `MaximumInputFilesThroughWebsite` | Maximum number of files that can be sanitized at a time through the website. |
+| `MaximumInputFileSizeThroughWebsiteInMB` | Maximum size of each input file through the website, in MB. |
+| `RemovedSecretReplacement` | Value that replaces secrets matched by `remove` rules (default `<REMOVED>`). |
+| `SecretPrefix` | Prefix of values generated by `contextual_replacement` rules (default `secret`). |
+| `SupportedFileExtensions` | File extensions accepted for sanitization. Each needs a matching `website/rules/<extension>.yaml`. |
+| `SupportedActions` | Rule actions that are allowed. |
+| `Diff2HtmlConfiguration` | Options passed to [diff2html](https://github.com/rtfpessoa/diff2html) for rendering the diff of sanitized files. |
+
 #### Hosting
-You can host it on any web server or use GitHub pages to host directly from your fork.
+You can host the `website` directory on any web server, or use GitHub Pages to host it directly from your fork (see [Continuous integration](#continuous-integration)).
 
 ## Demo
 The tool can be accessed [here](https://padaiyal.github.io/sanitizer/).

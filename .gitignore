@@ -4,3 +4,6 @@ vendor
 *.wasm
 go.sum
 depot/
+bin/
+dist/
+coverage.out
