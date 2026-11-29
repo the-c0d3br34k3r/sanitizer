@@ -11,7 +11,8 @@ on:
     branches: [ "main" ]
 
 env:
-  GO_VERSION: '1.22.5'
+  # Latest 1.22 patch release. Go before 1.22.6 builds binaries that macOS 15 refuses to run (missing LC_UUID).
+  GO_VERSION: '1.22'
   CHROME_VERSION: '129'
   FIREFOX_VERSION: '131.0.3'
   CHROME_DRIVER_VERSION: '129.0.6668.100'
