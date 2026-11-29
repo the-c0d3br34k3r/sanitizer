@@ -8,7 +8,8 @@ VERSION ?= dev
 WEBSITE_DIR := website
 # The website with the WASM, ready to be served.
 WEBSITE_BUILD_DIR := bin/website
-STATICCHECK_VERSION ?= 2024.1.1
+# 2025.1 is the first release supporting Go 1.24.
+STATICCHECK_VERSION ?= 2025.1.1
 LDFLAGS := -s -w -X main.version=$(VERSION)
 GOEXE := $(shell go env GOEXE)
 GOROOT := $(shell go env GOROOT)
