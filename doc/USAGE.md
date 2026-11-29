@@ -1,6 +1,60 @@
 # Usage
 
-This guide covers running the website locally, using the command line tool, using custom rules, and embedding the sanitizer WASM in another web app.
+This guide covers the release artifacts, running the website locally, using the command line tool, using custom rules, and embedding the sanitizer WASM in another web app.
+
+## Release artifacts
+Every merge to `main` creates a [release](https://github.com/padaiyal/sanitizer/releases), versioned as `YYYY.MM.DD.N` (see [Versioning](../README.md#versioning)). Each release has:
+
+| File | Contents |
+| --- | --- |
+| `sanitizer_<version>_<os>_<arch>` | The [command line tool](#command-line-tool), for `linux`, `darwin` (macOS) and `windows` (`.exe`), on `amd64` and `arm64`. |
+| `sanitizer_<version>_website.zip` | The complete website, ready to be hosted. It's what's deployed to GitHub Pages. |
+| `sanitizer_<version>.wasm` | The website's WASM, for [embedding in another web app](#embedding-in-another-web-app). |
+| `sanitizer_<version>_wasm_exec.js` | The Go WASM support script the WASM needs. It must be from the same release as the WASM. |
+| `checksums.txt` | The SHA-256 checksums of all the files above. |
+
+### Verifying the downloads
+Download `checksums.txt` into the same directory as the files, and run:
+```
+shasum -a 256 --check --ignore-missing checksums.txt   # macOS
+sha256sum --check --ignore-missing checksums.txt       # Linux
+```
+On Windows, compare the output of `Get-FileHash <file>` in PowerShell with the file's line in `checksums.txt`.
+
+### Using the command line tool
+```
+# Linux and macOS. Pick the file for your OS and CPU (amd64 for Intel/AMD, arm64 for ARM, Eg: Apple Silicon).
+mv sanitizer_<version>_darwin_arm64 sanitizer
+chmod +x sanitizer
+./sanitizer -version
+./sanitizer session.har
+```
+- On macOS, a downloaded binary is blocked by Gatekeeper the first time it runs, as it isn't signed. Allow it in *System Settings > Privacy & Security*, or run `xattr -d com.apple.quarantine sanitizer`.
+- On Windows, run `sanitizer_<version>_windows_amd64.exe session.har` (or rename it to `sanitizer.exe`).
+- Move it to a directory in your `PATH` (Eg: `/usr/local/bin`) to run it as `sanitizer` from anywhere.
+
+For the flags, see [Running](#running).
+
+### Hosting the website
+```
+unzip sanitizer_<version>_website.zip    # Extracts to website/
+python3 -m http.server 8000 --directory website
+```
+Then open http://localhost:8000. Any static file server works (Eg: nginx, Apache, GitHub Pages, S3), as long as the files are served over HTTP, not opened from disk.
+
+To customize the hosted website, edit the extracted files:
+- The rules are in `website/rules/` (see [Custom rules](#on-the-website)).
+- The config, branding and limits are in `website/script/config.json` (see [Configuration](../README.md#configuration)).
+
+No rebuild is needed, as the WASM loads them when the page loads.
+
+### Embedding the WASM
+Copy the release's WASM and support script into your web app as `script/main.wasm` and `script/wasm_exec.js`, next to `script/config.json` and the `rules/` directory (which you can take from the website zip):
+```
+cp sanitizer_<version>.wasm         my-app/script/main.wasm
+cp sanitizer_<version>_wasm_exec.js my-app/script/wasm_exec.js
+```
+Then follow [Embedding in another web app](#embedding-in-another-web-app).
 
 ## Running the website locally
 ```
@@ -14,7 +68,7 @@ Any other HTTP server works too: run `make website` and serve `bin/website`. The
 The `sanitizer` binary sanitizes files without a browser. The default config ([`website/script/config.json`](../website/script/config.json)) and rules ([`website/rules`](../website/rules)) are built into it, so it doesn't need the rest of the project.
 
 ### Installing
-- Download the binary for your platform from the [releases](https://github.com/padaiyal/sanitizer/releases). Each release has a `checksums.txt` with the binaries' SHA-256 checksums.
+- Download the binary for your platform from the [releases](https://github.com/padaiyal/sanitizer/releases). See [Using the command line tool](#using-the-command-line-tool) for setting it up.
 - Or build it from source with `make build`, which writes it to `bin/sanitizer`.
 
 ### Running
@@ -71,10 +125,10 @@ The WASM fetches these paths relative to the page, and parses them based on thei
 - `script/config.json`
 - `rules/<extension>.yaml`, for each extension in `SupportedFileExtensions`
 
-The simplest setup is to serve a copy of `bin/website` (built by `make website`) and replace `index.html` with your page.
+The simplest setup is to start from a copy of the website (the release's `sanitizer_<version>_website.zip`, or `bin/website` built by `make website`) and replace `index.html` with your page.
 
 ### Loading the WASM
-Include `script/wasm_exec.js` and load `script/main.wasm` (both added to `bin/website/script` by `make website`; `wasm_exec.js` comes from the Go installation and must match the Go version the WASM was built with), as done in [`website/index.html`](../website/index.html):
+Include `script/wasm_exec.js` and load `script/main.wasm` (both in a [release](#embedding-the-wasm), or added to `bin/website/script` by `make website`; `wasm_exec.js` comes from the Go installation and must match the Go version the WASM was built with), as done in [`website/index.html`](../website/index.html):
 ```html
 <script src="script/wasm_exec.js"></script>
 <script>

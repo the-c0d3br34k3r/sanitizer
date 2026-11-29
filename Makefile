@@ -41,9 +41,12 @@ website: build-wasm ## Assemble the website, with the WASM and the matching wasm
 	rm $(WEBSITE_BUILD_DIR)/embed.go
 	cp bin/main.wasm "$(WASM_EXEC_JS)" $(WEBSITE_BUILD_DIR)/script/
 
-dist: ## Build the CLI binaries for all release platforms, with checksums, to dist/. Set VERSION.
+dist: website ## Build the release artifacts (CLI binaries, WASM and website), with checksums, to dist/. Set VERSION.
 	rm -rf dist
 	mkdir -p dist
+	cp bin/main.wasm dist/sanitizer_$(VERSION).wasm
+	cp $(WEBSITE_BUILD_DIR)/script/wasm_exec.js dist/sanitizer_$(VERSION)_wasm_exec.js
+	cd $(dir $(WEBSITE_BUILD_DIR)) && zip -qr ../dist/sanitizer_$(VERSION)_website.zip $(notdir $(WEBSITE_BUILD_DIR))
 	@for platform in $(PLATFORMS); do \
 		os=$${platform%/*}; arch=$${platform#*/}; ext=""; \
 		if [ "$$os" = "windows" ]; then ext=".exe"; fi; \

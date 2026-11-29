@@ -358,7 +358,7 @@ func CopyFile(sourceFilePath string, destinationFilePaths []string) error {
 		return err
 	}
 	if !sourceFileState.Mode().IsRegular() {
-		return fmt.Errorf("%s is not a regular file\n", sourceFilePath)
+		return fmt.Errorf("%s is not a regular file", sourceFilePath)
 	}
 	sourceFile, err := os.Open(sourceFilePath)
 	if err != nil {
@@ -433,6 +433,9 @@ func verifyFileSanitizationInUI(t *testing.T, fileDivElement selenium.WebElement
 		}
 
 		deletedElementText, err := deletedWithValueElement.Text()
+		if err != nil {
+			return err
+		}
 
 		insertedWithValueElement, err := insertedElements[index].FindElement(selenium.ByTagName, "ins")
 		if err != nil {

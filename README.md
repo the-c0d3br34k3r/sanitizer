@@ -38,7 +38,7 @@ sanitizer session.har                                  # Writes session_sanitize
 sanitizer -rules har=my_rules.yaml -out-dir out/ *.har # Adds custom rules to the built-in ones
 sanitizer -h                                           # Lists all the options
 ```
-Download it for your platform from the [releases](https://github.com/padaiyal/sanitizer/releases), or build it with `make build`. For more details, refer to [doc/USAGE.md](doc/USAGE.md#command-line-tool).
+Download it for your platform from the [releases](https://github.com/padaiyal/sanitizer/releases) (see [how to use the release artifacts](doc/USAGE.md#release-artifacts)), or build it with `make build`. For more details, refer to [doc/USAGE.md](doc/USAGE.md#command-line-tool).
 
 ## Development
 All build and test actions are run with `make`, both locally and in the [CI workflow](.github/workflows/go_wasm_build_test_deploy.yml). Run `make help` to list the targets.
@@ -49,7 +49,7 @@ All build and test actions are run with `make`, both locally and in the [CI work
 | `make website` | Build the servable website in `bin/website`: a copy of `website/` with the WASM and the matching `wasm_exec.js` added. |
 | `make serve` | Build the website and serve it at http://localhost:8000. |
 | `make build` | Build the command line tool for your platform to `bin/sanitizer`. |
-| `make dist VERSION=<version>` | Build the command line tool for all release platforms to `dist/`, with checksums. |
+| `make dist VERSION=<version>` | Build the release artifacts to `dist/`: the command line tool for all release platforms, the WASM, the website zip, and their checksums. |
 | `make test` | Run the unit tests. Fails if the coverage is below 100%. |
 | `make test-race` | Run the unit tests with the race detector (requires cgo). |
 | `make test-e2e` | Build the website and run the end-to-end browser tests against it. See the [prerequisites](#end-to-end-test-prerequisites). |
@@ -76,7 +76,7 @@ On every pull request and push to `main`, the CI workflow lints, runs the unit t
 
 On every merge (push) to `main`, it also:
 - Builds the website (`make website`) and deploys `bin/website` to GitHub Pages. This requires the repository's *Settings > Pages > Source* to be set to *GitHub Actions*.
-- Tags the commit with a version and creates a [release](https://github.com/padaiyal/sanitizer/releases) with the command line tool binaries for Linux, macOS and Windows (amd64 and arm64), and their SHA-256 checksums.
+- Tags the commit with a version and creates a [release](https://github.com/padaiyal/sanitizer/releases) with the command line tool binaries for Linux, macOS and Windows (amd64 and arm64), the WASM, a zip of the website, and their SHA-256 checksums. For how to use them, refer to [doc/USAGE.md](doc/USAGE.md#release-artifacts).
 
 #### Versioning
 Versions are formatted as `YYYY.MM.DD.N`, using the UTC date of the merge. `N` starts at `0` for the first merge of the day and is incremented for every merge after it on the same day (Eg: `2026.11.28.0`, `2026.11.28.1`, then `2026.11.29.0`).
